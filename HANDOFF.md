@@ -12,11 +12,12 @@ transcript view (SES-3), the words in the active row (SES-4), the keys by line a
 state (SES-6), your original message first: You, Teacher, Corrected, Reader, all four spoken (SES-17), every state
 as an icon (SES-18), a dim line between replies (SES-19), and on 2026-12-11 [quote] and [code] placeholders instead of
 "I quoted a few lines" (SES-20), and a fix: ↑ bounced back onto a line when the one above had nothing to say
-(SES-21). All on `development`, 46 tests passing. `main` has only
+(SES-21), and a restart now keeps what was done per session: verdicts, rewrites, voiced lines (SES-22). All on
+`development`, 49 tests passing. `main` has only
 the first commit: no release yet.
 
 **Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-18 to
-SES-21, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
+SES-22, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
 `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
 
 ## How we work (agreed with the user)

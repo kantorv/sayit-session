@@ -64,7 +64,9 @@ transcript (.jsonl) ─► transcript/ ─► a turn {said, reply}
   them only to judge the English, and returns JSON; a corrected message that strays too far from yours is not used.
 - **Caches** (`~/.local/share/sayit-session/cache/`): recordings by (voice, speed, text), rewrites and the Teacher's
   verdicts by everything that went into them. Nothing is voiced or asked twice.
-- **History**: replies already there when you attach are prepared and voiced only when you go to them.
+- **History**: replies already there when you attach are prepared and voiced only when you go to them. What was
+  prepared is kept per session (`sessions/<id>.jsonl`: rewrites and the Teacher's verdicts), so a restart shows
+  and plays it at once, without asking a model again (the user, 2026-12-11).
 
 ## 4. Settings
 

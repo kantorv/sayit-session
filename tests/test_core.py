@@ -162,3 +162,62 @@ def test_the_deck_plays_a_live_turn(session, engine, claude):
         time.sleep(0.02)
     assert d.plays == 1 and d.at_end
     d.audio.close()
+
+
+def test_a_restart_restores_what_was_done_without_asking_again(session, engine, claude):
+    """The user (2026-12-11): every start showed every reply as not checked, and checked them again."""
+    claude.verdict("I has a question", level=2, type="agreement", teacher="With I, we say have.",
+                   corrected="I have a question")
+    claude.verdict("it work now", level=2, type="agreement", teacher="This came up before: it works.",
+                   corrected="it works now")
+    session.turn("I has a question", "Ask **away**.")
+    session.turn("all fine here", "Good.")
+    session.turn("it work now", "Great.")
+    first = Reader(values(you=True, teacher=True), engine)
+    for turn in first.attach(session.path, follow=False):
+        for seg in turn["segments"]:
+            first.voice(seg)
+    asked, voiced = len(claude.calls()), len(engine.said)
+    assert asked == 6 and first.seen == ["agreement"]
+
+    again = Reader(values(you=True, teacher=True), engine)
+    turns = again.attach(session.path, follow=False)
+    assert len(claude.calls()) == asked  # nothing asked again
+    assert all(t["prepared"] for t in turns) and again.seen == ["agreement"]
+    you, coach, fixed, reply = turns[0]["segments"]
+    assert coach["text"] == "With I, we say have." and fixed["text"] == "I have a question"
+    assert reply["text"] == "For the ear: Ask away."
+    assert [s["audio"]["status"] for s in turns[0]["segments"]] == ["ready"] * 4
+    assert [s["audio"]["status"] for s in turns[1]["segments"]] == ["ready", "silent", "silent", "ready"]
+    for turn in turns:
+        for seg in turn["segments"]:
+            again.voice(seg)
+    assert len(engine.said) == voiced  # nothing voiced again
+
+
+def test_other_settings_ask_again_only_for_what_they_change(session, engine, claude):
+    session.turn("hello there", "Hi.")
+    first = Reader(values(you=True, teacher=True), engine)
+    (turn,) = first.attach(session.path, follow=False)
+    first.prepare(turn)
+    v = values(you=True, teacher=True)
+    v["read"]["verbosity"] = 1
+    other = Reader(v, engine)
+    (turn,) = other.attach(session.path, follow=False)
+    assert turn["verdict"] is not None and not turn["prepared"]  # the verdict holds; the rewrite was at verbosity 3
+    other.prepare(turn)
+    calls = claude.calls()
+    assert [c["teacher"] for c in calls] == [True, False, False]  # one Teacher, then a rewrite at each verbosity
+    assert "Verbosity: 1" in calls[-1]["input"]
+
+
+def test_switching_the_teacher_on_later_asks_it_then(session, engine, claude):
+    session.turn("hello there", "Hi.")
+    plain = Reader(values(), engine)
+    (turn,) = plain.attach(session.path, follow=False)
+    plain.prepare(turn)
+    teach = Reader(values(teacher=True), engine)
+    (turn,) = teach.attach(session.path, follow=False)
+    assert not turn["prepared"] and turn["segments"][1]["rewritten"]
+    teach.prepare(turn)
+    assert [c["teacher"] for c in claude.calls()] == [False, True]  # the rewrite once; the Teacher when it was on
