@@ -26,7 +26,7 @@ from .player import Deck, audio_command
 from .screen import TranscriptDeck
 
 COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-STYLE = {"bold": "1", "dim": "2", "warn": "33", "coach": "36", "you": "32", "lead": "35", "on": "1;32",
+STYLE = {"bold": "1", "dim": "2", "warn": "1;33", "coach": "1;36", "you": "32", "lead": "35", "on": "1;32",
          "active": "7"}
 KEYS_HELP = ("space pause · ↑ ↓ line · ← → sentence · n p turn · Home End · j l 10 s · + − speed · r again · "
              "y your message · "
