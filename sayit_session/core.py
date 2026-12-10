@@ -115,8 +115,9 @@ class Reader:
         reader["written"] = rec.get("text") or ""
         reader["text"] = ear.speakable(reader["written"])  # until it's rewritten
         for seg in segs:
-            if seg["speaker"] == "you":
-                seg["text"] = ear.your_words(said)
+            if seg["speaker"] == "you":  # shown with [quote] and [code]; said without them
+                seg["shown"] = ear.your_words(said)
+                seg["text"] = ear.spoken(seg["shown"])
         return {"id": rec["id"], "time": rec.get("time") or "", "said": said, "session": rec.get("session") or "",
                 "segments": segs, "warnings": [], "verdict": None, "prepared": False, "lock": threading.Lock()}
 
@@ -193,8 +194,8 @@ class Reader:
         else:
             coach["audio"] = {"status": "silent"}
         if fixed is not None:
-            if verdict["level"] > 0 and not verdict.get("strayed"):
-                fixed["text"] = verdict["you"]
+            if verdict["level"] > 0 and not verdict.get("strayed") and ear.spoken(verdict["you"]):
+                fixed["shown"], fixed["text"] = verdict["you"], ear.spoken(verdict["you"])
             else:
                 fixed["audio"] = {"status": "silent"}
             if verdict.get("strayed"):
@@ -242,7 +243,9 @@ class Reader:
     def submit(self, turn: dict):
         """A prepared new turn: its lines queued for voicing, in order."""
         for seg in turn["segments"]:
-            if seg["audio"].get("status") != "silent":
+            if not seg["text"].strip():  # nothing to say (a message that was only a quote)
+                seg["audio"] = {"status": "silent"}
+            elif seg["audio"].get("status") != "silent":
                 seg["audio"] = {"status": "queued"}
                 self.q.put(seg)
 

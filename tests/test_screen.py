@@ -106,8 +106,23 @@ def test_frame_lights_the_line_playing(session, engine, claude):
 
 def test_quoted_lines_are_not_your_words():
     said = ">> (b) event labels on the Map's edges\n> second quoted line\n\nLet's try this one."
-    assert ear.your_words(said) == "I quoted a few lines.\n\nLet's try this one."
+    assert ear.your_words(said) == "[quote]\n\nLet's try this one."
+    assert ear.spoken(ear.your_words(said)) == "Let's try this one."
     assert ear.your_words("a > b is true") == "a > b is true"  # a > inside a line isn't a quote
+    two = "> rename the end from landed to met.\ndo it\n\n  >>- move the run slot\nYes, and test it."
+    assert ear.your_words(two) == "[quote]\n\ndo it\n\n[quote]\n\nYes, and test it."
+    assert ear.spoken(ear.your_words(two)) == "do it\n\nYes, and test it."
+
+
+def test_your_message_is_shown_with_placeholders_and_said_without(session, engine):
+    session.turn("> a quoted line\nyes, do it", "Done.")
+    session.turn("> only a quote", "Hm.")
+    r = reader(engine, you=True)
+    turns = r.attach(session.path, follow=False)
+    you = turns[0]["segments"][0]
+    assert you["shown"] == "[quote]\n\nyes, do it" and you["text"] == "yes, do it"
+    assert rows(turns[:1], [(0, s) for s in turns[0]["segments"]])[0]["text"] == "[quote]\n\nyes, do it"
+    assert r.voice(turns[1]["segments"][0]) == {"status": "silent"}  # only a quote: nothing to say
 
 
 def test_arrows_lines_up_down_sentences_left_right(session, engine):

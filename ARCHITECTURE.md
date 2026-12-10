@@ -69,7 +69,8 @@ Claude Code writes ~/.claude/projects/<folder>/<session>.jsonl
    one point per message, the other fixes in `others` (shown, not said). The Corrected line says `corrected` only
    when there was a mistake and it's close to what you wrote (`difflib` ratio ≥ 0.6); else it's silent (and
    `strayed` when it wasn't close). Corrected is voiced in your voice (`core.VOICE`). Pasted code blocks and quoted lines
-   (`>`) are replaced by one sentence before anyone reads your words (`ear.pasted_code_said`). The types already
+   (`>`) are replaced by placeholders, `[code]` and `[quote]`, before anyone reads your words (`ear.mark_pasted`):
+   shown on screen (a segment's `shown`), kept in place by the Teacher, left out of speech (`ear.spoken`: a pause). The types already
    made (`Reader.seen`) go back to the Teacher: a repeat becomes a lesson.
 5. **Voicing.** `Reader.recording(text, spec)` → `<cache>/audio/<sha(voice, speed, text)>.wav`, one lock per key
    so two threads never voice the same thing. A long line (≥ 160 characters) is voiced first sentence first, then in

@@ -7,8 +7,8 @@ from sayit_session import ear, teacher
 def test_speakable_and_your_words():
     assert ear.speakable("## Done\n\nSee [the PR](https://x.y/1) and `make test` **now**.") == \
         "Done\n\nSee the PR and make test now."
-    assert ear.your_words("look at this\n```\nTraceback: boom\n```\nwhy?") == \
-        "look at this\n\nI pasted a block of code or output.\n\nwhy?"
+    assert ear.your_words("look at this\n```\nTraceback: boom\n```\nwhy?") == "look at this\n\n[code]\n\nwhy?"
+    assert ear.spoken("look at this [code] why?") == "look at this\n\nwhy?"
 
 
 def test_rewrite_asks_once_then_keeps_it(claude):

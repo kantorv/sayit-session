@@ -11,8 +11,8 @@ already made in this session, and <since-upgrade> how many messages have gone by
 Only the person's own English: grammar, word choice, word order, natural phrasing. Ignore:
 
 - code, commands, file names, paths, identifiers, error messages, URLs, product and library names, and anything the
-  person pasted or quoted (a line saying "I pasted a block of code or output" or "I quoted a few lines" stands for
-  such a block);
+  person pasted or quoted ([code] stands for a block they pasted, [quote] for lines they quoted: keep these
+  placeholders exactly where they are in the corrected message);
 - punctuation, capital letters, and missing final periods: they are speaking, not writing;
 - the terse, clipped style people use with tools ("fix the test", "now the readme"), and deliberate informality;
 - what looks like speech-to-text mishearing rather than the person's English: a word that sounds like the right one
