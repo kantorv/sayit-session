@@ -38,8 +38,10 @@ def speakable(text: str) -> str:
 
 
 def pasted_code_said(text: str) -> str:
-    """Your own message as said back: a fenced block of code or output you pasted becomes one sentence."""
-    return re.sub(r"```[^\n]*\n.*?(?:```|\Z)", "\n\nI pasted a block of code or output.\n\n", text, flags=re.S)
+    """Your own message as said back: a fenced block of code or output you pasted becomes one sentence, and so do
+    the lines you quoted (each starting with >): they're someone else's words, not yours."""
+    text = re.sub(r"```[^\n]*\n.*?(?:```|\Z)", "\n\nI pasted a block of code or output.\n\n", text, flags=re.S)
+    return re.sub(r"(?:^[ \t]*>.*(?:\n|\Z))+", "\n\nI quoted a few lines.\n\n", text, flags=re.M)
 
 
 def your_words(said: str) -> str:

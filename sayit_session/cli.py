@@ -22,10 +22,12 @@ from pathlib import Path
 
 from . import __version__, paths, settings as sm, setup as setup_mod, transcript, tts
 from .core import Reader
-from .player import Banner, Deck, audio_command
+from .player import Deck, audio_command
+from .screen import TranscriptDeck
 
 COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-STYLE = {"bold": "1", "dim": "2", "warn": "33", "coach": "36", "you": "32", "lead": "35", "on": "1;32"}
+STYLE = {"bold": "1", "dim": "2", "warn": "33", "coach": "36", "you": "32", "lead": "35", "on": "1;32",
+         "active": "7"}
 KEYS_HELP = ("space pause · ← → line · n p turn · Home End · j l 10 s · ↑ ↓ speed · r again · y your message · "
              "s it slower · t the Teacher · w words · u you on/off · e teacher on/off · c another session · q quit")
 
@@ -121,11 +123,11 @@ def pick(here: bool = False, inp=input) -> Path | None:
 
 # the screen
 class View:
-    """The banner (the session, the engine, how it's read, the switches) pinned over the player."""
+    """The banner (the session, the engine, how it's read, the switches) over the transcript and the player
+    (screen.py); in a pipe, the turns printed as they come."""
 
     def __init__(self, reader: Reader, engine: tts.Kokoro, values: dict, preset: str | None):
         self.reader, self.engine, self.values, self.preset = reader, engine, values, preset
-        self.banner = Banner()
         self.deck: Deck | None = None
         self.events: queue.Queue = queue.Queue()
         self.next = "quit"  # what follows the player: quit, or pick another session
@@ -167,13 +169,11 @@ class View:
         kind = e.get("type")
         if kind == "turn":
             d.add_turn(e["turn"])
-            self.banner.update(self.lines())
         elif kind == "preparing":
             d.say("a new reply: preparing it…")
         elif kind == "error":
             d.say(f"! {e['message']}", "warn")
         elif kind == "_engine":
-            self.banner.update(self.lines())
             if self.engine.state == "failed":
                 d.say(f"! {self.engine.reason}", "warn")
 
@@ -192,29 +192,26 @@ class View:
             d.say(KEYS_HELP)
         else:
             return False
-        self.banner.update(self.lines())
         return True
 
     def play(self, turns: list[dict], last: bool, speed: float, audio: str):
         self.next = "quit"
-        d = self.deck = Deck(self.reader, show_turn, paint, live=True, audio=audio)
+        if sys.stdout.isatty():
+            d = self.deck = TranscriptDeck(self.reader, paint, self.lines, live=True, audio=audio)
+        else:
+            d = self.deck = Deck(self.reader, show_turn, paint, live=True, audio=audio)
         d.tempo = speed
         d.hint = "space ⏯ ←→ line n/p turn ↑↓ speed y s t · u you · e teacher · c session · ? keys · q quit"
         start = None
         if last and turns:
             start = next(k for k, (ti, _) in enumerate([(ti, s) for ti, t in enumerate(turns) for s in t["segments"]])
                          if ti == len(turns) - 1)
-        if d.status_on:
-            self.banner.pin(self.lines())
         d.load_turns(turns, start)
         if start is None:
             d.wanted = len(d.items)  # nothing from the history is prepared until you go back to it
             d.say(f"{len(turns)} replies so far (← or Home goes back to them); new ones play as they finish"
                   if turns else "no replies yet: they play as they finish")
-        try:
-            d.run(self.events, self.on_event, self.on_key)
-        finally:
-            self.banner.unpin()
+        d.run(self.events, self.on_event, self.on_key)
 
 
 def run(a) -> int:
