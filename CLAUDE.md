@@ -1,6 +1,8 @@
 # sayit-session: rules for working on it
 
-Hear your own Claude Code session read aloud (README.md); the design and the decisions behind it: DESIGN.md. Derived
+Hear your own Claude Code session read aloud (README.md); the design and the decisions behind it: DESIGN.md; how
+it's built and where to change what: ARCHITECTURE.md; the backlog: KANBAN.jsonl (cards `SES-n`, rules in its first
+line); where the work stands: HANDOFF.md (read it first when resuming). Derived
 from Sayit (`~/projects/aiengtrainer`, its `sayit read --you`) and the `/sayit` skill (`~/projects/sdlctools/sayit`);
 code copied from them is ours now (each copy says where it came from).
 
@@ -8,14 +10,16 @@ code copied from them is ours now (each copy says where it came from).
 
 Local repository only for now (no remote). `main` holds releases, `development` is where work lands; a feature gets
 a branch `feature/<slug>` from `development`, merged back with `git merge --no-ff` once its tests pass. Commit after
-each logical change. `HANDOFF.md` is local (in `.gitignore`).
+each logical change. Bump a card (`status`, `updated`) in the same commit that changes its state. `HANDOFF.md` is
+committed: update it when the work stops.
 
 ## Code
 
 - `sayit_session/` is standard library only: it runs with any Python 3.11+. Kokoro runs in its own environment
   (`sayit-session setup`), as a process (`kokoro/kokoro_service.py`, imports nothing of ours).
+- ARCHITECTURE.md describes the code: a change to how it works updates it.
 - One process: `cli.py` (the command, the picker, the banner), `core.py` (turns, preparing, voicing), `player.py`
-  (the deck), `transcript/` (the only code that knows Claude Code's transcript format: `last_message.py`),
+  (the deck), `screen.py` (the transcript view), `transcript/` (the only code that knows Claude Code's transcript format: `last_message.py`),
   `ear.py` (cleanup, `claude -p`, the rewrite), `teacher.py`, `tts.py` (Kokoro), `setup.py`, `settings.py`,
   `paths.py`.
 - The models' instructions are `prompts/reader.md` and `prompts/teacher.md`. Your own words are never given to the

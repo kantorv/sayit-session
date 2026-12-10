@@ -1,0 +1,53 @@
+# Where the work stands, and what comes next
+
+Handoff written 2026-12-10, evening. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
+`ARCHITECTURE.md` (how it's built), then this file. Backlog: `KANBAN.jsonl` (cards `SES-n`). To resume: "Read
+HANDOFF.md and continue."
+
+## Where we stopped
+
+Nothing is half-done. sayit-session 0.1.0 was built in one day (2026-12-10) from the user's request, then improved on
+the user's feedback while they ran it on a real session (the jira-sdlc one): the Teacher's one point (SES-2), the
+transcript view (SES-3), the words in the active row (SES-4), the keys by line and sentence (SES-5), each line's
+state (SES-6). All on `development`, 40 tests passing. `main` has only the first commit: no release yet.
+
+**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-6, and to say
+whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
+`uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
+
+## How we work (agreed with the user)
+
+- Commit after each logical change without asking; a feature on `feature/<slug>` from `development`, merged back
+  with `git merge --no-ff` when its tests pass. Local repository only (no remote): never create one without the
+  user's word (SES-11). `main` only on the user's word.
+- Product questions go to the user with a recommendation (AskUserQuestion worked well; they picked every
+  recommended option on 2026-12-10).
+- Real-model checks (Haiku, Kokoro) are fine on this machine, read-only on the user's sessions; never play sound
+  through their speakers unannounced (the test player command is `true`: `SAYIT_SESSION_PLAYER=true`).
+- Don't stop the user's running sayit-session or its Kokoro (port 31632); stop only what you started.
+
+## Decisions made (DESIGN.md §2)
+
+The Teacher corrects, then You says the corrected message · one process, no HTTP API, `c` switches session · local git
+for now · its own `sayit-session setup` · one global settings file plus `--preset`. Later, from feedback: one row per
+spoken line, the line playing lit; ↑ ↓ lines, ← → sentences, + − speed.
+
+## Next, in order
+
+1. SES-7: hear from the user on space; reproduce in a test if it's real.
+2. SES-10: install the command (if the user agrees), and how to update it.
+3. SES-8: say your message (and the Teacher) as soon as it's sent, not after the reply: the biggest gain for the
+   Teacher, since replies can take minutes.
+4. SES-14 (the full text of the line in focus), SES-9 (follow a folder's new sessions).
+5. Later: SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-15 (wipe), SES-12 (GPU), SES-11 (GitHub
+   and PyPI, the user's decision).
+
+## Environment
+
+- This machine: Kokoro runs on the CPU (`nvidia-smi` fails: a driver/library version mismatch). The model files are
+  hard links to `~/projects/talking-head.dev/talking-head-tts/models/kokoro`.
+- Sayit (`~/projects/aiengtrainer`) is a separate project with its own HANDOFF.md; its Kokoro uses port 31622, ours
+  31632, so both can run.
+- `claude -p --model haiku` answers in 2–4 s; a reply prepared in ~4 s; Kokoro voices a line in 1.5–5 s on the CPU.
+- Tests: `.venv/bin/pytest` (venv: `uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e
+  '.[dev]'`).

@@ -1,0 +1,168 @@
+# sayit-session: architecture
+
+How sayit-session is built, as it is in 0.1.0: what runs, how a reply travels from Claude Code's transcript to your
+ears, the code's modules, the screen, and where to change what. The *why* is [DESIGN.md](DESIGN.md); how to use it
+is [README.md](README.md); how to work on it is [CLAUDE.md](CLAUDE.md); the backlog is [KANBAN.jsonl](KANBAN.jsonl).
+
+**Contents.** 1 In one paragraph · 2 Processes and threads · 3 A reply, step by step · 4 The modules · 5 Data · 6 The
+screen · 7 Keys · 8 Settings and folders · 9 Tests · 10 Where to change what
+
+---
+
+## 1. In one paragraph
+
+You run `sayit-session` in a terminal next to Claude Code. It starts the Kokoro voice service (a child process with
+its own Python), lets you pick a session, and follows that session's transcript file. Each finished reply becomes a
+**turn** of up to three **lines**: the Teacher (your English, judged by Haiku), You (your message, corrected when the
+Teacher is on) and the Reader (Claude's reply, rewritten for the ear by Haiku). The lines are voiced by Kokoro, kept
+in a cache, and played by the **deck** (pw-play / paplay / aplay), drawn as a full-screen transcript with the line
+playing lit and its words running as they're said. Nothing in Claude Code is touched: the transcript is only read.
+
+## 2. Processes and threads
+
+| What | Runs as | Does |
+|---|---|---|
+| `sayit-session` | your Python (3.11+, standard library only) | everything below, in one process |
+| Kokoro service | child process: `<data>/runtime/kokoro/bin/python kokoro/kokoro_service.py --port 31632` | holds the voice model warm; `POST /speak` → WAV. Started at launch (or one already on the port is used), stopped at quit |
+| `claude -p --model haiku` | a short child process per question, no tools, no session kept, in the temp folder | the rewrite for the ear, the Teacher's verdict |
+| the audio command | a child process per recording played | plays one WAV; pausing kills it and resuming starts it from the position |
+
+Inside the process:
+
+| Thread | In | Does |
+|---|---|---|
+| main | `player.Deck.run` | reads keys, applies events, moves through the playlist, draws the screen (10 a second) |
+| engine start | `cli.run` | `Kokoro.start()`, then an `_engine` event |
+| follower | `transcript.Transcript.start` | `last_message.follow` on the file; each finished turn → `Reader.on_record` (which prepares it here, so a slow model delays only new turns) |
+| Teacher | `core.Reader._prepare` | the Teacher's question, side by side with the rewrite |
+| voicer | `core.Reader._voicer` | voices new turns' lines in order; a long line in parts, first sentence first |
+| deck worker | `player.Deck.worker` | voices a line the deck needs now (history, another speed) |
+| prefetch | `player.Deck.prefetch` | voices the next two lines while one plays |
+
+They meet in the turn and segment dicts (shared, guarded by `Reader.lock` where it matters) and in one events queue
+(`View.events`) read only by the main thread, the only thread that writes to the terminal.
+
+## 3. A reply, step by step
+
+```
+Claude Code writes ~/.claude/projects/<folder>/<session>.jsonl
+  └─ follower: last_message.follow → a record {id, text, said, time, session}
+       └─ Reader.on_record → make_turn: segments by the switches (teacher? you? reader)
+            ├─ event "preparing"
+            ├─ prepare: ┬ teacher.check(said)   → verdict {level, type, teacher, others, corrected, you, strayed}
+            │           └ ear.rewrite(reply)    → the reply for the ear
+            ├─ submit: each line queued → voicer → Kokoro → <cache>/audio/<key>.wav (parts first)
+            └─ event "turn" → Deck.add_turn → plays (live: at once, if waiting at the end)
+```
+
+1. **The record.** `transcript/last_message.py` (copied from Sayit, the only code that knows the format) yields a
+   record when a turn ends (`stop_reason: end_turn`, then `turn_duration` or 1.5 s of quiet). `said` is your message
+   cleaned (`clean_prompt`: no slash-command noise).
+2. **The turn.** `make_turn` fixes which lines it has from the switches at that moment (`u`, `e` act from the next
+   turn). Until prepared, the Reader's text is the reply cleaned (`ear.speakable`) and You's is your words.
+3. **Preparing.** The rewrite and the Teacher run side by side (`claude -p`, about 4 s together). Each answer is
+   cached by a key of everything that went into it (model, instructions, input). A failed rewrite reads the reply as
+   written; a failed Teacher is silent; both leave a warning on the turn.
+4. **The Teacher's verdict** (`teacher.py`, `prompts/teacher.md`): JSON. Level 0 says nothing (unless an upgrade);
+   one point per message, the other fixes in `others` (shown, not said). You says `corrected` only when it's close
+   to what you wrote (`difflib` ratio ≥ 0.6); else your words, and `strayed`. Pasted code blocks and quoted lines
+   (`>`) are replaced by one sentence before anyone reads your words (`ear.pasted_code_said`). The types already
+   made (`Reader.seen`) go back to the Teacher: a repeat becomes a lesson.
+5. **Voicing.** `Reader.recording(text, spec)` → `<cache>/audio/<sha(voice, speed, text)>.wav`, one lock per key
+   so two threads never voice the same thing. A long line (≥ 160 characters) is voiced first sentence first, then in
+   300-character parts (`core.parts_of`); the deck can start the first part while the rest are voiced; the parts are
+   joined into the line's own recording for replays.
+6. **Playing.** The deck loads a line's recording (or its parts as they come), plays it, and moves on. A silent line
+   (a Teacher with nothing to say) is skipped. Another speed is voiced again (`Reader.voice(seg, speed=…)`) and the
+   deck carries on from the same point of the text.
+
+**History.** At attach, the session's earlier replies become turns but aren't prepared: a turn is prepared (models)
+and voiced only when the deck reaches it, or the prefetcher does (two lines ahead of the one playing). Starting at the
+end, the prefetcher starts past the history, so nothing is asked until you go back.
+
+## 4. The modules
+
+| Module | Does | Notes |
+|---|---|---|
+| `cli.py` | the command and subcommands, the session picker, `View` (the banner, events, the switch keys), `run` (the loop: pick → attach → play → maybe pick again) | `show_turn` prints turns when the output isn't a terminal |
+| `core.py` | `Reader`: attach, turns, prepare, voice, the voicer | segment audio status: none · queued · voicing · ready · failed · silent |
+| `player.py` | `Playback` (one WAV, pause/seek by restarting), `Deck` (the playlist, keys, jobs, prefetch, line states, the bar), `Keys`, `estimate`/`ticker` | copied from Sayit; its backend is `Reader` (`voice`, `audio_path`), not HTTP |
+| `screen.py` | `TranscriptDeck`: the full-screen frame (`rows`, `window`, `frame`, `draw`) | only changed rows are written; the alternate screen |
+| `transcript/` | `list_sessions`, `find_transcript`, `Transcript` (history, follow) | `last_message.py` is the only code that knows Claude Code's JSONL |
+| `ear.py` | `speakable`, `your_words`, `ask` (`claude -p`), `rewrite` | `SAYIT_SESSION_CLAUDE` names the command |
+| `teacher.py` | `check`, `parse`, `settle` | |
+| `tts.py` | `Kokoro` (start, health, synthesize, voices), `Spec`, WAV helpers | the service's protocol: `GET /health`, `/options`, `POST /speak` |
+| `kokoro/kokoro_service.py` | the Kokoro service | run by its own Python; imports nothing of ours |
+| `setup.py` | model files (linked or downloaded, checksums), the environment (uv), a test sentence | |
+| `settings.py` | defaults, the global file, presets, flags; types checked | |
+| `paths.py` | every folder, each movable by a variable | |
+| `prompts/` | `reader.md` (the rewrite, verbosity 1–5, from Sayit), `teacher.md` (the rubric) | package data |
+
+## 5. Data
+
+`<data>` is `~/.local/share/sayit-session`:
+
+| Path | Holds |
+|---|---|
+| `models/kokoro/` | `kokoro-v1.0.onnx`, `voices-v1.0.bin` (hard links to files already on the machine when setup found them) |
+| `runtime/kokoro/` | Kokoro's Python environment; `variant.txt`: cpu or gpu |
+| `cache/audio/<key>.wav` | every recording, by (voice, speed, text) |
+| `cache/rewrites/<key>.txt` | the rewrites for the ear |
+| `cache/teacher/<key>.json` | the Teacher's verdicts (before `settle`) |
+| `logs/kokoro.log` | the service's output |
+
+Nothing is ever deleted yet (KANBAN: a wipe command). The turns themselves aren't stored: the transcript is the
+record, read again at each attach.
+
+## 6. The screen
+
+```
+╭─ sayit-session 0.1.0 ─────────────────────────────╮   View.lines(): session, engine, reading, switches
+│ session  …   engine  …   reading  …   switches     │
+╰────────────────────────────────────────────────────╯
+•  16:29    Teacher   [2 · word-order] After explain…   rows(): one per line; time on a reply's first row
+❚❚ paused   You       …make it switchable, and the…     the line in focus: its state in words, its words lit
+◌           Reader    Yes. XState already allows…       marks: ⋯ preparing ◌ voicing ▶ ❚❚ • voiced ✗
+                      also fixed: …                     rows with no line (others, warnings, you wrote)
+  a new reply: preparing it…                            the note line (Deck.say), 12 s
+❚❚ PAUSED · turn 4/4 · You · 0:01/0:10 · 1.0×  keys     Deck.status_line(words=False)
+```
+
+`Deck.line_state(n)` decides a line's state: from the playback for the line loaded (playing, paused, ready), else
+the turn's `preparing` flag, the segment's audio status, or a deck job for it. The list scrolls so the line in focus
+sits a third from the top (`window`); with nothing playing it shows the end. Wide characters count two columns.
+
+## 7. Keys
+
+Handled in `Deck.key` (playing) and `View.on_key` (the switches, which sees each key first): space pause/resume (or
+why it can't) · ↑ ↓ lines · ← → sentences (`Deck.sentence`, times from `estimate`; a colon ends a sentence too) · n p
+turns · Home End · j l 10 s · + − speed · r again · y s your message (slower) · t the Teacher · w words · u e the
+switches · c another session · ? keys · q quit.
+
+## 8. Settings and folders
+
+`settings.resolve(preset, overrides)`: `DEFAULTS` ← `~/.config/sayit-session/settings.toml` (written with comments on
+first run) ← the preset (`presets/NAME.toml` or a path) ← flags. Each value keeps its source (`sayit-session
+settings`). Variables: `SAYIT_SESSION_CONFIG`, `SAYIT_SESSION_DATA`, `SAYIT_SESSION_CLAUDE_PROJECTS`,
+`SAYIT_SESSION_CLAUDE` (the claude command), `SAYIT_SESSION_PLAYER` (the audio command).
+
+## 9. Tests
+
+`.venv/bin/pytest`, about 2.5 s, no GPU, no network, no real model. `tests/conftest.py` moves every folder into the
+test's tmp path and fakes: a transcript writer (`Transcript.turn`), a `claude` script (the Teacher's verdicts from a
+JSON file, the rewrite as "For the ear: …", a log of calls, a switch to fail), an engine (`FakeEngine`), a Kokoro HTTP
+service (`FakeKokoro`). The deck is driven without a terminal (`NoKeys`, `status=False`) and frames are checked as
+text (`TranscriptDeck.frame`).
+
+## 10. Where to change what
+
+| To change | Look in |
+|---|---|
+| how a reply is said (lists, code, verbosity) | `prompts/reader.md` |
+| what the Teacher corrects and how | `prompts/teacher.md`; the checks after it in `teacher.settle` |
+| which lines a turn has, their order | `core.Reader.make_turn` |
+| what the transcript yields | `transcript/last_message.py` (and its records in `transcript/__init__.record`) |
+| keys | `player.Deck.key`, `cli.View.on_key`; the help in `cli.KEYS_HELP`, the hints, README |
+| the screen | `screen.py` (rows, frame), `cli.View.lines` (the banner), `player.Deck.status_line` |
+| a setting | `settings.DEFAULTS`, `TYPES`, `GLOBAL_TEXT`, `check_value`; DESIGN.md §4 |
+| the voice engine | `tts.Kokoro`, `kokoro/`, `setup.py` |
