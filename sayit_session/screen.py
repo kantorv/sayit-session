@@ -1,5 +1,6 @@
 """The full-screen view: the banner on top, the transcript in the middle (one row per spoken line, the one playing
-lit, its words lit as they're said), a note line and the player's bar at the bottom. Drawn on the terminal's alternate screen, only the rows that
+lit, its words lit as they're said, each row's state as an icon: Deck.STATES), a note line and the player's bar at
+the bottom. Drawn on the terminal's alternate screen, only the rows that
 changed, about ten times a second.
 
 A transcript row is `time · who · text…`: the time on a reply's first row, who says it, the line cut to the width. A
@@ -17,8 +18,8 @@ from typing import Callable
 
 from .player import Deck
 
-LABEL_WIDTH = 10
-TIME_WIDTH = 10   # the time, or on the line in focus what it's doing (playing, paused, preparing, voicing …)
+LABEL_WIDTH = 11  # "Corrected" and a gap
+TIME_WIDTH = 8
 STATE_STYLE = {"playing": "on", "paused": "warn", "preparing": "coach", "voicing": "coach", "failed": "warn"}
 
 
@@ -146,13 +147,9 @@ class TranscriptDeck(Deck):
         for k, r in enumerate(all_rows[start:start + body_height], start):
             active = focus is not None and k == focus
             state = self.line_state(r["item"]) if r["item"] is not None else "none"
-            mark, word = self.STATES[state]
-            mark = pad(mark, 2)
+            mark = pad(self.STATES[state][0] if r["item"] is not None else "", 2)
             shown = self.paint(mark, STATE_STYLE.get(state, "dim"))
-            if active:  # what it's doing, in words, where the time was
-                lead = pad(word, TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
-            else:
-                lead = pad(r["time"], TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
+            lead = pad(r["time"], TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
             room = max(4, width - cells(mark) - 1 - cells(lead) - 1)
             text = cut(r["text"], room)
             if active:

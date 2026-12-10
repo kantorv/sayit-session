@@ -189,8 +189,9 @@ class View:
         elif k == "c":
             self.next = "pick"
             self.events.put({"type": "_quit"})
-        elif k == "?":
-            d.say(KEYS_HELP)
+        elif k == "?":  # the keys, and pressed again, what the icons mean
+            self.help = not getattr(self, "help", False)
+            d.say(KEYS_HELP + "   (? again: the icons)" if self.help else d.LEGEND)
         else:
             return False
         return True
