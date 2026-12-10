@@ -77,6 +77,8 @@ def show_turn(turn: dict, out=None):
         mark = paint(" ✗", "warn") if status == "failed" else ""
         tag = f" [{seg['tag']}]" if seg.get("tag") else ""
         print(f"  {paint(seg['label'] + tag + ':', seg['kind'])} {seg['text']}{mark}", file=out)
+        if seg["speaker"] == "teacher" and v and v.get("others"):
+            print(paint(f"    also fixed: {' · '.join(v['others'])}", "dim"), file=out)
     for w in turn["warnings"]:
         print(paint(f"  ! {w}", "warn"), file=out)
     out.flush()

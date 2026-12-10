@@ -54,8 +54,10 @@ def test_a_corrected_message_that_strays_is_not_said(claude):
 
 
 def test_teacher_parse():
-    v = teacher.parse('ok {"level": 7, "type": "Tense", "teacher": "**Went**.", "corrected": "I went"} done')
-    assert v == {"level": 3, "type": "tense", "teacher": "Went.", "corrected": "I went"}
+    v = teacher.parse('ok {"level": 7, "type": "Tense", "teacher": "**Went**.", "others": ["is → are"], '
+                      '"corrected": "I went"} done')
+    assert v == {"level": 3, "type": "tense", "teacher": "Went.", "others": ["is → are"], "corrected": "I went"}
+    assert teacher.parse('{"level": 1, "others": "x"}')["others"] == []
     assert teacher.parse('{"level": 1, "type": "made-up", "teacher": "x", "corrected": "y"}')["type"] == ""
     with pytest.raises(ear.ModelError, match="no JSON"):
         teacher.parse("I can't help with that")
