@@ -2,7 +2,8 @@
 
 Hear your own Claude Code session read aloud (README.md); the design and the decisions behind it: DESIGN.md; how
 it's built and where to change what: ARCHITECTURE.md; the backlog: KANBAN.jsonl (cards `SES-n`, rules in its first
-line); where the work stands: HANDOFF.md (read it first when resuming). Derived
+line); where the work stands: HANDOFF.md (read it first when resuming); what's kept on disk, and the cleanup's design:
+STORAGE-MODEL.md (a change to what's stored updates it). Derived
 from Sayit (`~/projects/aiengtrainer`, its `sayit read --you`) and the `/sayit` skill (`~/projects/sdlctools/sayit`);
 code copied from them is ours now (each copy says where it came from).
 

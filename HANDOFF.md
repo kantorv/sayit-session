@@ -62,8 +62,11 @@ Icons: ● voiced ○ not yet ⋯ preparing ◌ voicing ▶ playing ❚❚ pause
 3. SES-8: say your message (and the Teacher) as soon as it's sent, not after the reply: the biggest gain for the
    Teacher, since replies can take minutes.
 4. SES-14 (the full text of the line in focus), SES-9 (follow a folder's new sessions).
-5. Later: SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-15 (wipe), SES-12 (GPU), SES-11 (GitHub
-   and PyPI, the user's decision).
+5. SES-15: storage, designed in STORAGE-MODEL.md (2026-12-11): the per-session audio index first, then
+   `sayit-session storage`, then `clean`, then the `[storage]` limits. The recordings grow by ~170 MB an hour of
+   speech.
+6. Later: SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-12 (GPU), SES-11 (GitHub and PyPI, the
+   user's decision).
 
 ## Environment
 
