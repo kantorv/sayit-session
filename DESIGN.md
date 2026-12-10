@@ -24,16 +24,18 @@ session are history (Home, ←, p go back to them); new ones play as they finish
 
 A turn is said in this order:
 
-1. **Teacher** (with `--teacher`, only when there's something worth saying): a short spoken correction of your
+1. **You** (with `--you`): your message, as you wrote it.
+2. **Teacher** (with `--teacher`, only when there's something worth saying): a short spoken correction of your
    message.
-2. **You** (with `--you`): your message. With the Teacher on, in its corrected form; otherwise as you wrote it.
-3. **Reader**: Claude's reply, rewritten for the ear.
+3. **Corrected** (with both): your message corrected, in your voice; silent when there was nothing to correct (the
+   user, 2026-12-10: original, Teacher, corrected, reply, all four spoken).
+4. **Reader**: Claude's reply, rewritten for the ear.
 
 ## 2. Decisions (agreed with the user, 2026-12-10)
 
 | Question | Decision |
 |---|---|
-| The Teacher | Corrects, then You says your message corrected (as in the English trainer) |
+| The Teacher | Corrects, then your message is said corrected (as in the English trainer); since the same day your original is said first: You, Teacher, Corrected, Reader |
 | Shape | One process: engine, session, player in one terminal; no HTTP API; c switches the session |
 | Repository | Local git only for now; GitHub and a PyPI name later |
 | The engine | Its own setup (`sayit-session setup`): its own Kokoro environment and files, reusing files already on the machine |

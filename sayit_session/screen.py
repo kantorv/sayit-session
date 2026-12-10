@@ -56,6 +56,14 @@ def clock_of(iso: str) -> str:
 def seg_text(turn: dict, seg: dict) -> tuple[str, str]:
     """(what the row says, its style) for a line."""
     status = (seg.get("audio") or {}).get("status")
+    if seg["speaker"] == "corrected":
+        v = turn.get("verdict")
+        if status == "silent":
+            if not v:
+                return "– couldn't judge this one", "dim"
+            return ("– not used: it strayed from what you wrote" if v.get("strayed") else "✓ nothing to correct"), "dim"
+        if not seg["text"]:
+            return ("checking your English…" if turn.get("preparing") else "not checked yet"), "dim"
     if seg["speaker"] == "teacher":
         if status == "silent":
             v = turn.get("verdict")

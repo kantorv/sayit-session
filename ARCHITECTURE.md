@@ -13,8 +13,9 @@ screen · 7 Keys · 8 Settings and folders · 9 Tests · 10 Where to change what
 
 You run `sayit-session` in a terminal next to Claude Code. It starts the Kokoro voice service (a child process with
 its own Python), lets you pick a session, and follows that session's transcript file. Each finished reply becomes a
-**turn** of up to three **lines**: the Teacher (your English, judged by Haiku), You (your message, corrected when the
-Teacher is on) and the Reader (Claude's reply, rewritten for the ear by Haiku). The lines are voiced by Kokoro, kept
+**turn** of up to four **lines**: You (your message as you wrote it), the Teacher (your English, judged by Haiku),
+Corrected (your message corrected, in your voice, when there was something to correct) and the Reader (Claude's
+reply, rewritten for the ear by Haiku). The lines are voiced by Kokoro, kept
 in a cache, and played by the **deck** (pw-play / paplay / aplay), drawn as a full-screen transcript with the line
 playing lit and its words running as they're said. Nothing in Claude Code is touched: the transcript is only read.
 
@@ -47,7 +48,7 @@ They meet in the turn and segment dicts (shared, guarded by `Reader.lock` where 
 ```
 Claude Code writes ~/.claude/projects/<folder>/<session>.jsonl
   └─ follower: last_message.follow → a record {id, text, said, time, session}
-       └─ Reader.on_record → make_turn: segments by the switches (teacher? you? reader)
+       └─ Reader.on_record → make_turn: segments by the switches (you? teacher? corrected? reader)
             ├─ event "preparing"
             ├─ prepare: ┬ teacher.check(said)   → verdict {level, type, teacher, others, corrected, you, strayed}
             │           └ ear.rewrite(reply)    → the reply for the ear
@@ -59,13 +60,15 @@ Claude Code writes ~/.claude/projects/<folder>/<session>.jsonl
    record when a turn ends (`stop_reason: end_turn`, then `turn_duration` or 1.5 s of quiet). `said` is your message
    cleaned (`clean_prompt`: no slash-command noise).
 2. **The turn.** `make_turn` fixes which lines it has from the switches at that moment (`u`, `e` act from the next
-   turn). Until prepared, the Reader's text is the reply cleaned (`ear.speakable`) and You's is your words.
+   turn): You with `u`, the Teacher with `e`, Corrected with both, the Reader always. Until prepared, the Reader's
+   text is the reply cleaned (`ear.speakable`); You's is your words from the start; Corrected's is empty.
 3. **Preparing.** The rewrite and the Teacher run side by side (`claude -p`, about 4 s together). Each answer is
    cached by a key of everything that went into it (model, instructions, input). A failed rewrite reads the reply as
    written; a failed Teacher is silent; both leave a warning on the turn.
 4. **The Teacher's verdict** (`teacher.py`, `prompts/teacher.md`): JSON. Level 0 says nothing (unless an upgrade);
-   one point per message, the other fixes in `others` (shown, not said). You says `corrected` only when it's close
-   to what you wrote (`difflib` ratio ≥ 0.6); else your words, and `strayed`. Pasted code blocks and quoted lines
+   one point per message, the other fixes in `others` (shown, not said). The Corrected line says `corrected` only
+   when there was a mistake and it's close to what you wrote (`difflib` ratio ≥ 0.6); else it's silent (and
+   `strayed` when it wasn't close). Corrected is voiced in your voice (`core.VOICE`). Pasted code blocks and quoted lines
    (`>`) are replaced by one sentence before anyone reads your words (`ear.pasted_code_said`). The types already
    made (`Reader.seen`) go back to the Teacher: a repeat becomes a lesson.
 5. **Voicing.** `Reader.recording(text, spec)` → `<cache>/audio/<sha(voice, speed, text)>.wav`, one lock per key
@@ -136,7 +139,7 @@ sits a third from the top (`window`); with nothing playing it shows the end. Wid
 
 Handled in `Deck.key` (playing) and `View.on_key` (the switches, which sees each key first): space pause/resume (or
 why it can't) · ↑ ↓ lines · ← → sentences (`Deck.sentence`, times from `estimate`; a colon ends a sentence too) · n p
-turns · Home End · j l 10 s · + − speed · r again · y s your message (slower) · t the Teacher · w words · u e the
+turns · Home End · j l 10 s · + − speed · r again · y s your message, the corrected one when there's one (slower) · t the Teacher · w words · u e the
 switches · c another session · ? keys · q quit.
 
 ## 8. Settings and folders

@@ -549,11 +549,14 @@ class Deck:
         self.go(self.cur + 1)
 
     def your_line(self, kind: str) -> dict | None:
-        """This turn's first segment of a kind: you (your sentence), coach (the first coach), …"""
+        """This turn's line of a kind: you (your message: the corrected one when there's one to say), coach (the
+        Teacher)."""
         ti = self.items[self.cur][0] if self.cur is not None else (self.items[-1][0] if self.items else None)
         if ti is None:
             return None
-        return next((s for s in self.turns[ti]["segments"] if s.get("kind") == kind), None)
+        found = [s for s in self.turns[ti]["segments"] if s.get("kind") == kind]
+        said = [s for s in found if (s.get("audio") or {}).get("status") != "silent"]
+        return (said or found or [None])[-1]
 
     def again(self, kind: str, tempo: float | None = None):
         seg = self.your_line(kind)

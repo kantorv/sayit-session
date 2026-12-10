@@ -35,8 +35,10 @@ def test_history_turns_have_the_lines_the_switches_ask_for(session, engine):
     assert [speakers(t) for t in Reader(values(), engine).attach(session.path, follow=False)] == [["reader"]]
     r = Reader(values(you=True, teacher=True), engine)
     (turn,) = r.attach(session.path, follow=False)
-    assert speakers(turn) == ["teacher", "you", "reader"]
-    assert not turn["prepared"] and turn["segments"][2]["text"] == "Done."
+    assert speakers(turn) == ["you", "teacher", "corrected", "reader"]
+    assert not turn["prepared"] and turn["segments"][3]["text"] == "Done."
+    assert speakers(Reader(values(teacher=True), engine).attach(session.path, follow=False)[0]) == ["teacher", "reader"]
+    assert speakers(Reader(values(you=True), engine).attach(session.path, follow=False)[0]) == ["you", "reader"]
 
 
 def test_a_history_turn_is_prepared_and_voiced_when_asked(session, engine, claude):
@@ -46,15 +48,18 @@ def test_a_history_turn_is_prepared_and_voiced_when_asked(session, engine, claud
     r = Reader(values(you=True, teacher=True), engine)
     (turn,) = r.attach(session.path, follow=False)
     assert claude.calls() == []  # nothing asked until it's played
-    coach, you, reply = turn["segments"]
+    you, coach, fixed, reply = turn["segments"]
     info = r.voice(coach)
     assert info["status"] == "ready" and r.audio_path(info["key"]).exists()
     assert coach["text"] == "After did, the base form." and coach["tag"] == "2 · tense"
-    assert you["text"] == "I didn't understand the error"
+    assert you["text"] == "I didn't understood the error"  # as you wrote it
+    assert fixed["text"] == "I didn't understand the error" and fixed["label"] == "Corrected"
     assert reply["text"] == "For the ear: The error means X."
     r.voice(you)
+    r.voice(fixed)
     r.voice(reply)
-    assert [(v, s) for _, v, s in engine.said] == [("bf_emma", 1.0), ("am_michael", 0.9), ("af_heart", 1.0)]
+    assert [(v, s) for _, v, s in engine.said] == [("bf_emma", 1.0), ("am_michael", 0.9), ("am_michael", 0.9),
+                                                   ("af_heart", 1.0)]
     assert r.seen == ["tense"]
     assert len(claude.calls()) == 2  # one Teacher, one rewrite: prepared once
     again = r.voice(reply, speed=1.3)
@@ -65,8 +70,9 @@ def test_a_teacher_with_nothing_to_say_is_silent(session, engine):
     session.turn("run the tests", "All green.")
     r = Reader(values(teacher=True, you=True), engine)
     (turn,) = r.attach(session.path, follow=False)
-    assert r.voice(turn["segments"][0]) == {"status": "silent"}
-    assert turn["segments"][1]["text"] == "run the tests"
+    you, coach, fixed, _ = turn["segments"]
+    assert r.voice(coach) == {"status": "silent"} and r.voice(fixed) == {"status": "silent"}
+    assert you["text"] == "run the tests"
 
 
 def test_failures_are_said_and_the_turn_still_reads(session, engine, claude):
@@ -92,12 +98,12 @@ def test_a_new_turn_is_prepared_announced_and_voiced_in_order(session, engine, c
     session.turn("can you make a review?", long_reply)
     wait_for(events, "preparing")
     turn = wait_for(events, "turn")["turn"]
-    assert turn["prepared"] and speakers(turn) == ["teacher", "you", "reader"]
+    assert turn["prepared"] and speakers(turn) == ["you", "teacher", "corrected", "reader"]
     assert r.wait_idle()
-    reply = turn["segments"][2]
+    reply = turn["segments"][3]
     assert reply["audio"]["status"] == "ready" and reply["audio"]["count"] == len(parts_of(reply["text"])) > 1
-    assert [t for t, _, _ in engine.said][:3] == ["Natives say do a review.", "can you do a review?",
-                                                  "For the ear: First sentence here."]
+    assert [t for t, _, _ in engine.said][:4] == ["can you make a review?", "Natives say do a review.",
+                                                  "can you do a review?", "For the ear: First sentence here."]
     assert r.turns[-1] is turn
 
 
@@ -136,7 +142,7 @@ def test_the_deck_plays_a_history_turn_skipping_a_silent_teacher(session, engine
         d.tick()
         time.sleep(0.02)
     assert d.cur is None and d.at_end  # played to the end, waiting for new turns
-    assert [t for t, _, _ in engine.said] == ["run the tests", "For the ear: All green."]
+    assert [t for t, _, _ in engine.said] == ["run the tests", "For the ear: All green."]  # silent lines skipped
     assert shown == [turns[0]]
     d.audio.close()
 
