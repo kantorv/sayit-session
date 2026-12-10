@@ -51,10 +51,11 @@ def test_rows_show_who_says_what_and_the_silent_teacher(session, engine, claude)
     after = rows(turns, items)
     assert [(x["label"], x["text"]) for x in after] == [
         ("You", "run the tests"), ("Teacher", "✓ nothing to correct"), ("Corrected", "✓ nothing to correct"),
-        ("Reader", "For the ear: All green."),
+        ("Reader", "For the ear: All green."), ("", ""),
         ("You", "I has a question"), ("Teacher", "[2 · agreement] With I, we say have."),
         ("Corrected", "I have a question"), ("Reader", "For the ear: Ask away."), ("", "also fixed: x → y")]
-    assert [x["item"] for x in after] == [0, 1, 2, 3, 4, 5, 6, 7, None]
+    assert [x["item"] for x in after] == [0, 1, 2, 3, None, 4, 5, 6, 7, None]
+    assert after[4]["style"] == "divider"  # between two turns, and only there
     assert after[0]["time"] and not after[1]["time"]  # the time on a reply's first row only
 
 

@@ -127,6 +127,7 @@ record, read again at each attach.
 ❚❚         Teacher    …we say explain it to me, not…    the line in focus: lit, its words running
 –          Corrected  ✓ nothing to correct               icons: ● voiced ○ not yet ⋯ preparing ◌ voicing
 ○          Reader     Yes. XState already allows…              ▶ playing ❚❚ paused – nothing to say ✗ failed
+─────────────────────────────────────────────────    a dim line between two replies
                       also fixed: …                     rows with no line (others, warnings, you wrote)
   a new reply: preparing it…                            the note line (Deck.say), 12 s
 ❚❚ PAUSED · turn 4/4 · You · 0:01/0:10 · 1.0×  keys     Deck.status_line(words=False)
