@@ -353,6 +353,7 @@ class Deck:
         self.part = 0                 # a live long line: how many of its parts have been started
         self.at_end = live            # past the last item: live, new turns play as they arrive
         self.tempo = 1.0
+        self.step = 1                 # the way we're moving through the lines (-1: going back)
         self.enabled = True           # this client holds the player
         self.off_note = "showing only"  # said in the bar while it doesn't
         self.hint = "space ⏯ ↑↓ line ←→ sentence n/p turn +− speed w words y s t q"  # the keys, in the bar when there's room
@@ -465,8 +466,10 @@ class Deck:
             self.stop.wait(0.3)
 
     # moving around
-    def go(self, n: int, at: float = 0.0):
-        """Load item n and play it (n past the end: wait there)."""
+    def go(self, n: int, at: float = 0.0, step: int = 1):
+        """Load item n and play it (n past the end: wait there). `step`: the way we're moving (-1 going back), the
+        way a line with nothing to say is skipped, so going back over it doesn't bounce forward again."""
+        self.step = step
         self.extra.clear()
         self.job = None
         if n >= len(self.items):
@@ -496,7 +499,7 @@ class Deck:
         ti, seg = self.items[self.cur]
         info = seg.get("audio") or {}
         if info.get("status") == "silent":
-            return self.go(self.cur + 1)
+            return self.skip()
         parts = info.get("parts") or []
         if info.get("status") == "failed" and self.part >= len(parts):
             self.say(f"! {self.label(seg)} not voiced: {info.get('error', 'the engine failed')}", "warn")
@@ -520,6 +523,13 @@ class Deck:
         else:
             self.audio.unload()
             self.request("load", seg, n=self.cur, at=at)  # voiced on the worker; tick() starts it
+
+    def skip(self):
+        """Past the current line, the way we're moving; going back from the first line, forward again."""
+        n = self.cur + self.step
+        if n < 0:
+            return self.go(self.cur + 1)
+        self.go(n, step=self.step)
 
     def turn_start(self, step: int) -> int:
         here = self.items[self.cur][0] if self.cur is not None else len(self.turns)
@@ -619,7 +629,7 @@ class Deck:
             if job.get("n") == self.cur and self.cur is not None:
                 if job["result"] is None or job["result"].get("silent"):
                     if job["kind"] == "load":
-                        self.go(self.cur + 1)  # said why (or nothing to say); on to the next line
+                        self.skip()  # said why (or nothing to say); on, the way we were moving
                 elif job["kind"] == "load" and job["tempo"] == self.tempo:
                     self.audio.load(job["result"]["key"], job.get("at", 0.0), play=self.enabled)
                     self.plays += 1
@@ -676,7 +686,7 @@ class Deck:
             else:
                 a.toggle()
         elif k == "up":
-            self.go(max((self.cur if self.cur is not None else len(self.items)) - 1, 0))
+            self.go(max((self.cur if self.cur is not None else len(self.items)) - 1, 0), step=-1)
         elif k == "down":
             if self.cur is not None:
                 self.go(self.cur + 1)
@@ -729,10 +739,10 @@ class Deck:
         a = self.audio
         if self.cur is None:
             if step < 0 and self.items:
-                self.go(len(self.items) - 1)
+                self.go(len(self.items) - 1, step=-1)
             return
         if a.path is None:  # still being voiced: by lines
-            return self.go(self.cur + 1) if step > 0 else self.go(max(self.cur - 1, 0))
+            return self.go(self.cur + 1) if step > 0 else self.go(max(self.cur - 1, 0), step=-1)
         pos, starts = a.position(), self.sentence_starts()
         here = max((k for k, t in enumerate(starts) if t <= pos + 0.05), default=0)
         if step > 0:
@@ -744,7 +754,7 @@ class Deck:
             return self.seek_to(starts[here])
         if here > 0:
             return self.seek_to(starts[here - 1])
-        self.go(max(self.cur - 1, 0))
+        self.go(max(self.cur - 1, 0), step=-1)
 
     def seek_to(self, at: float):
         a = self.audio

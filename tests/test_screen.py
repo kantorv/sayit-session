@@ -241,3 +241,40 @@ def test_every_row_has_an_icon_and_no_state_word(session, engine, claude):
     assert marks[:3] == ["○", "–", "–"] and marks[3] in ("▶", "●")  # You not played; the Reader playing or done
     assert not any(w in line for line in d.frame(100, 10)[:4] for w in ("preparing", "voicing", "waiting", "paused"))
     d.audio.close()
+
+
+def test_up_passes_lines_with_nothing_to_say(session, engine, claude):
+    """The user's bug (2026-12-11): ↑ on a Reader whose Teacher and Corrected had nothing to say bounced back to it."""
+    session.turn("first message", "One.")
+    session.turn("all good here", "Two.")
+    r = reader(engine, teacher=True, you=True)
+    turns = r.attach(session.path, follow=False)
+    for t in turns:
+        r.prepare(t)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns, start=7)  # the second turn's Reader: above it Corrected and Teacher, both silent
+    assert d.settle() and d.items[d.cur][1]["speaker"] == "reader"
+    d.key("up")
+    assert d.settle() and (d.cur, d.items[d.cur][1]["speaker"]) == (4, "you")  # over both, to your message
+    d.key("up")
+    assert d.settle() and d.items[d.cur][1]["speaker"] == "reader" and d.items[d.cur][0] == 0
+    d.go(1, step=-1)  # going back onto a silent line at the very start: forward again, not stuck
+    d.go(2, step=-1)
+    assert d.settle() and d.cur == 0
+    d.key("down")
+    assert d.settle() and d.cur == 3  # down skips them forward as before
+    d.audio.close()
+
+
+def test_up_over_a_line_found_silent_only_when_prepared(session, engine, claude):
+    """A turn not prepared yet: its Teacher turns out silent only when the player gets to it; still no bounce."""
+    session.turn("first message", "One.")
+    session.turn("all good here", "Two.")
+    r = reader(engine, teacher=True)
+    turns = r.attach(session.path, follow=False)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns, start=3)  # the second turn's Reader (items: teacher, reader, teacher, reader)
+    assert d.settle() and d.cur == 3
+    d.key("up")  # its Teacher, silent once prepared: on, back, to the first Reader
+    assert d.settle() and d.cur == 1
+    d.audio.close()
