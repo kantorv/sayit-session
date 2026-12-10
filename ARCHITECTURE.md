@@ -123,15 +123,16 @@ record, read again at each attach.
 ╭─ sayit-session 0.1.0 ─────────────────────────────╮   View.lines(): session, engine, reading, switches
 │ session  …   engine  …   reading  …   switches     │
 ╰────────────────────────────────────────────────────╯
-•  16:29    Teacher   [2 · word-order] After explain…   rows(): one per line; time on a reply's first row
-❚❚ paused   You       …make it switchable, and the…     the line in focus: its state in words, its words lit
-◌           Reader    Yes. XState already allows…       marks: ⋯ preparing ◌ voicing ▶ ❚❚ • voiced ✗
+●  16:29  You        Let's try this one, but make…     rows(): one per line; time on a reply's first row
+❚❚         Teacher    …we say explain it to me, not…    the line in focus: lit, its words running
+–          Corrected  ✓ nothing to correct               icons: ● voiced ○ not yet ⋯ preparing ◌ voicing
+○          Reader     Yes. XState already allows…              ▶ playing ❚❚ paused – nothing to say ✗ failed
                       also fixed: …                     rows with no line (others, warnings, you wrote)
   a new reply: preparing it…                            the note line (Deck.say), 12 s
 ❚❚ PAUSED · turn 4/4 · You · 0:01/0:10 · 1.0×  keys     Deck.status_line(words=False)
 ```
 
-`Deck.line_state(n)` decides a line's state: from the playback for the line loaded (playing, paused, ready), else
+`Deck.line_state(n)` decides a line's state (shown as an icon on its row, `Deck.STATES`; in words only in the bar): from the playback for the line loaded (playing, paused, ready), else
 the turn's `preparing` flag, the segment's audio status, or a deck job for it. The list scrolls so the line in focus
 sits a third from the top (`window`); with nothing playing it shows the end. Wide characters count two columns.
 

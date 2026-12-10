@@ -86,7 +86,7 @@ def test_frame_lights_the_line_playing(session, engine, claude):
     assert "Reply number 29." in "\n".join(frame) and "Reply number 2." not in "\n".join(frame)
     d.go(4)  # back to the fifth reply: it's in view, and says it's being voiced
     frame = d.frame(80, 20)
-    lit = [line for line in frame if line.startswith("◌") and line[3:].startswith("voicing")]
+    lit = [line for line in frame if line.startswith("◌") and "Reply number" in line]
     assert len(lit) == 1 and "Reply number 4" in lit[0] and lit[0].rstrip().endswith("…")
     assert "VOICING · turn 5/30" in frame[-1]
     assert d.settle()
@@ -94,8 +94,8 @@ def test_frame_lights_the_line_playing(session, engine, claude):
                  play=False)
     d.audio.offset = d.audio.duration / 2  # halfway through: the row shows the words being said, not the start
     frame = d.frame(80, 20)
-    lit = next(line for line in frame if line.startswith("❚❚ paused"))  # the mark takes two columns
-    assert lit[3 + 9 + 10:].startswith("…") and "Words go on" in lit  # scrolled on with the voice
+    lit = next(line for line in frame if line.startswith("❚❚"))  # the mark takes two columns
+    assert lit[3 + 7 + 11:].startswith("…") and "Words go on" in lit  # scrolled on with the voice
     assert "Reply number 4" not in lit and "│" not in frame[-1]  # the words are in the row, not in the bar
     d.status_on = True  # on a terminal: notes go to the note line
     d.say("a note")
@@ -209,3 +209,19 @@ def test_a_corrected_message_that_strayed_is_shown_not_said(session, engine, cla
     assert fixed["audio"]["status"] == "silent"
     texts = [x["text"] for x in rows([turn], [(0, s) for s in turn["segments"]])]
     assert "– not used: it strayed from what you wrote" in texts
+
+
+def test_every_row_has_an_icon_and_no_state_word(session, engine, claude):
+    session.turn("run the tests", "All green.")
+    r = reader(engine, teacher=True, you=True)
+    turns = r.attach(session.path, follow=False)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns)
+    before = [line for line in d.frame(100, 10) if line.strip()][:4]
+    assert [line[0] for line in before] == ["○"] * 4  # not yet
+    d.go(1)  # the Teacher: nothing to say, skipped
+    assert d.settle()
+    marks = [line[0] for line in d.frame(100, 10)[:4]]
+    assert marks[:3] == ["○", "–", "–"] and marks[3] in ("▶", "●")  # You not played; the Reader playing or done
+    assert not any(w in line for line in d.frame(100, 10)[:4] for w in ("preparing", "voicing", "waiting", "paused"))
+    d.audio.close()

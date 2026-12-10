@@ -803,8 +803,9 @@ class Deck:
 
     # what a line is doing
     STATES = {"playing": ("▶", "playing"), "paused": ("❚❚", "paused"), "preparing": ("⋯", "preparing"),
-              "voicing": ("◌", "voicing"), "waiting": ("·", "waiting"), "ready": ("•", "voiced"),
-              "failed": ("✗", "failed"), "silent": (" ", ""), "none": (" ", "")}
+              "voicing": ("◌", "voicing"), "waiting": ("○", "waiting"), "ready": ("●", "voiced"),
+              "failed": ("✗", "failed"), "silent": ("–", "skipped"), "none": ("○", "not yet")}
+    LEGEND = "● voiced · ○ not yet · ⋯ preparing · ◌ voicing · ▶ playing · ❚❚ paused · – nothing to say · ✗ failed"
 
     def line_state(self, n: int) -> str:
         """playing · paused (the line loaded) · preparing (the models) · voicing (the engine) · waiting · ready
