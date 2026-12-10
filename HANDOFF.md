@@ -1,6 +1,6 @@
 # Where the work stands, and what comes next
 
-Handoff written 2026-12-10, evening. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
+Handoff written 2026-12-10, about 21:40. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
 `ARCHITECTURE.md` (how it's built), then this file. Backlog: `KANBAN.jsonl` (cards `SES-n`). To resume: "Read
 HANDOFF.md and continue."
 
@@ -9,11 +9,12 @@ HANDOFF.md and continue."
 Nothing is half-done. sayit-session 0.1.0 was built in one day (2026-12-10) from the user's request, then improved on
 the user's feedback while they ran it on a real session (the jira-sdlc one): the Teacher's one point (SES-2), the
 transcript view (SES-3), the words in the active row (SES-4), the keys by line and sentence (SES-5), each line's
-state (SES-6), your original message first: You, Teacher, Corrected, Reader (SES-17). All on `development`, 42
-tests passing. `main` has only the first commit: no release yet.
+state (SES-6), your original message first: You, Teacher, Corrected, Reader, all four spoken (SES-17), every state
+as an icon (SES-18), a dim line between replies (SES-19). All on `development`, 43 tests passing. `main` has only
+the first commit: no release yet.
 
-**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-6 and SES-17, and to say
-whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
+**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-18 and
+SES-19, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
 `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
 
 ## How we work (agreed with the user)
@@ -31,7 +32,25 @@ whether space still does nothing on a PAUSED line (SES-7). Also offered, not ans
 
 The Teacher corrects, then You says the corrected message · one process, no HTTP API, `c` switches session · local git
 for now · its own `sayit-session setup` · one global settings file plus `--preset`. Later, from feedback: one row per
-spoken line, the line playing lit; ↑ ↓ lines, ← → sentences, + − speed.
+spoken line, the line playing lit, its state as an icon, a dim line between replies; ↑ ↓ lines, ← → sentences, + −
+speed; a turn is You (as written), Teacher, Corrected (in your voice, only when there was a mistake), Reader, all
+spoken.
+
+## What the screen looks like now
+
+```
+●  19:46  You        I attached a screenshot. Can we add zoom in…
+–         Teacher    ✓ nothing to correct
+–         Corrected  ✓ nothing to correct
+●         Reader     A subagent is adding zoom to the Graph tab…
+─────────────────────────────────────────────────────────────────
+⋯  21:27  You        I attached a screenshot. While it's being built, Explain me…   (the line in focus, lit)
+⋯         Teacher    checking your English…
+○         Reader     The Graph tab can now zoom and pan…
+⋯ PREPARING · turn 12/12 · You · 1.0×   keys…
+```
+
+Icons: ● voiced ○ not yet ⋯ preparing ◌ voicing ▶ playing ❚❚ paused – nothing to say ✗ failed.
 
 ## Next, in order
 
