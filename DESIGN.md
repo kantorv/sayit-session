@@ -1,0 +1,104 @@
+# sayit-session: design
+
+Hear your own Claude Code session as it goes: each reply rewritten for the ear and read aloud, your own messages too
+if you want, and a Teacher who points out the mistakes in your English. One command, one terminal.
+
+It's derived from two projects: the `/sayit` skill (`~/projects/sdlctools/sayit`, the spike: the transcript reader,
+the rewrite for the ear, Kokoro) and Sayit (`~/projects/aiengtrainer`, `sayit read --you`: the reader as a program,
+its player, its Kokoro service, its Teacher's rubric). Sayit is a trainer with programs, rooms, lessons, a server
+and a dashboard; sayit-session keeps only reading a session aloud, as a product of its own.
+
+## 1. What it does
+
+```
+sayit-session                     # pick a session from the recent ones, then hear it
+sayit-session ea55d16c            # that session (an id or a unique prefix of one)
+sayit-session ea55 --you          # your messages too, in your voice
+sayit-session ea55 --teacher      # the Teacher: your English, corrected when it's worth it
+sayit-session --preset english    # another settings file over the global one
+```
+
+It starts the voice engine (Kokoro, in its own process), follows the session's transcript, and plays in the same
+terminal. Nothing in the session or the project is touched: it only reads the transcript. Replies already in the
+session are history (Home, ←, p go back to them); new ones play as they finish.
+
+A turn is said in this order:
+
+1. **Teacher** (with `--teacher`, only when there's something worth saying): a short spoken correction of your
+   message.
+2. **You** (with `--you`): your message. With the Teacher on, in its corrected form; otherwise as you wrote it.
+3. **Reader**: Claude's reply, rewritten for the ear.
+
+## 2. Decisions (agreed with the user, 2026-12-10)
+
+| Question | Decision |
+|---|---|
+| The Teacher | Corrects, then You says your message corrected (as in the English trainer) |
+| Shape | One process: engine, session, player in one terminal; no HTTP API; c switches the session |
+| Repository | Local git only for now; GitHub and a PyPI name later |
+| The engine | Its own setup (`sayit-session setup`): its own Kokoro environment and files, reusing files already on the machine |
+| Settings | One global file; `--preset FILE` (or a name in the presets folder) laid over it |
+
+## 3. How it works
+
+```
+transcript (.jsonl) ─► transcript/ ─► a turn {said, reply}
+                                       ├─ teacher.check(said)      claude -p --model haiku: level, type, correction, corrected
+                                       └─ ear.rewrite(reply)       claude -p --model haiku: the reply for the ear
+                                     ─► voicer (Kokoro over HTTP, first sentence first) ─► cache/audio/<key>.wav
+                                     ─► player (pw-play / paplay / aplay; pause, seek, speed, words lit)
+```
+
+- **One process, a few threads**: the follower (new turns), the preparer (model calls; the Teacher and the rewrite
+  of a turn run side by side), the voicer (one at a time, Teacher, You, Reader in order; a long line voiced first
+  sentence first so it plays sooner), and the main loop (keys, the screen, playing).
+- **Kokoro** is a child process (`kokoro/kokoro_service.py`, run by its own Python): the model loads once and stays
+  warm. If a Kokoro service already answers on the port, it's used as it is. It stops when sayit-session quits.
+- **The model** is `claude -p` with no tools, no session kept, in a neutral folder: Claude Code is the one thing
+  needed besides `uv`. The rewrite's instructions are `prompts/reader.md` (verbosity 1 to 5, from sayit); the
+  Teacher's are `prompts/teacher.md` (the English trainer's rubric: levels 0 to 3, one point per turn, repeats
+  become lessons).
+- **Your words are never given to the rewrite**: asked to voice a request, a model answers it. The Teacher reads
+  them only to judge the English, and returns JSON; a corrected message that strays too far from yours is not used.
+- **Caches** (`~/.local/share/sayit-session/cache/`): recordings by (voice, speed, text), rewrites and the Teacher's
+  verdicts by everything that went into them. Nothing is voiced or asked twice.
+- **History**: replies already there when you attach are prepared and voiced only when you go to them.
+
+## 4. Settings
+
+`~/.config/sayit-session/settings.toml`, written with comments on the first run; `--preset NAME` reads
+`~/.config/sayit-session/presets/NAME.toml` (or a path), laid over the global file key by key; flags over both.
+`sayit-session settings` prints what's in effect and where each value comes from.
+
+```toml
+[read]
+model = "haiku"         # the model that rewrites replies for the ear ("none": read as written)
+verbosity = 3           # 1 headline … 3 faithful … 5 taught
+
+[roles]
+you = false             # your messages said too (--you)
+teacher = false         # the Teacher (--teacher)
+
+[teacher]
+model = "haiku"
+
+[voices]                # Kokoro voices, voice@speed
+reader  = "af_heart@1.0"
+you     = "am_michael@0.9"
+teacher = "bf_emma@1.0"
+
+[engine]
+port = 31632            # the Kokoro service's port
+device = "auto"         # auto | cpu | cuda
+models = ""             # a folder with kokoro-v1.0.onnx and voices-v1.0.bin (default: the data folder's)
+
+[player]
+speed = 1.0
+audio = ""              # the command that plays a WAV (default: chosen by the sound server)
+```
+
+## 5. Left out, on purpose (for now)
+
+Programs, rooms, lessons, the HTTP API and the dashboard, exports, stats, the aligner (words are lit by an estimate
+from the text), following a folder's new sessions on their own (c picks another session). Voicing your message as
+soon as you send it, before Claude replies, is a natural next step.

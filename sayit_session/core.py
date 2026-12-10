@@ -1,0 +1,267 @@
+"""The reader: a session's turns as lines to say, prepared by the models and voiced by the engine.
+
+A turn is one reply and the message it answers:
+
+    {"id", "time", "said", "session", "warnings": [...], "verdict": the Teacher's or None,
+     "segments": [teacher?, you?, reader]}
+
+and a segment {"id", "speaker", "kind" (coach · you · lead), "label", "text", "audio"}. The segments a turn has are
+fixed when it's made (the switches then); their text is filled when the turn is *prepared*: the Teacher's verdict and
+the reply's rewrite, asked side by side. A Teacher with nothing to say leaves its segment silent (audio status
+"silent": skipped). A new turn is prepared before it's announced, then voiced in order (a long line first sentence
+first, so it plays sooner); a turn from the history is prepared and voiced when the player gets to it.
+
+Segment audio: {"status": none · queued · voicing · ready · failed · silent, "key", "duration_s", "speed",
+"parts", "count", "error"}; the recordings are <cache>/audio/<key>.wav.
+"""
+from __future__ import annotations
+
+import hashlib
+import queue
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from . import ear, paths, teacher, transcript, tts
+
+PARTS_FROM = 160   # characters: a longer line is voiced in parts, so its first sentence can play sooner
+PART_SIZE = 300    # characters per part after the first
+PART_PAUSE = 0.25  # seconds between parts in the joined recording
+LABELS = {"teacher": "Teacher", "you": "You", "reader": "Reader"}
+KINDS = {"teacher": "coach", "you": "you", "reader": "lead"}
+
+
+def parts_of(text: str) -> list[str]:
+    """The first sentence on its own (it plays while the rest is voiced), then the rest packed into parts."""
+    if len(text) < PARTS_FROM:
+        return [text]
+    sentences = [s for p in text.split("\n\n") for s in re.split(r"(?<=[.!?])\s+", p.strip()) if s]
+    if len(sentences) < 2:
+        return [text]
+    parts, cur = [sentences[0]], ""
+    for s in sentences[1:]:
+        if cur and len(cur) + 1 + len(s) > PART_SIZE:
+            parts.append(cur)
+            cur = s
+        else:
+            cur = f"{cur} {s}".strip()
+    if cur:
+        parts.append(cur)
+    return parts
+
+
+def audio_key(text: str, spec: tts.Spec) -> str:
+    return hashlib.sha256(f"kokoro\0{spec.voice}\0{spec.speed:g}\0{text}".encode()).hexdigest()[:20]
+
+
+class Reader:
+    def __init__(self, values: dict, engine, publish: Callable[[dict], object] = lambda e: None,
+                 rewrite: Callable[..., str] = ear.rewrite, check: Callable[..., dict] = teacher.check):
+        self.values, self.engine, self.publish = values, engine, publish
+        self.rewrite, self.check = rewrite, check
+        self.you_on = bool(values["roles"]["you"])
+        self.teacher_on = bool(values["roles"]["teacher"])
+        self.lock = threading.RLock()
+        self.turns: list[dict] = []
+        self.session: dict | None = None
+        self.source: transcript.Transcript | None = None
+        self.seen: list[str] = []      # the mistake types made in this session (the Teacher's repeats)
+        self.since_upgrade = 99        # messages since the Teacher last offered an upgrade
+        self.key_locks: dict[str, threading.Lock] = {}
+        self.audio_dir = paths.cache_dir("audio")
+        self.q: queue.Queue = queue.Queue()
+        threading.Thread(target=self._voicer, name="voicer", daemon=True).start()
+
+    # voices
+    def spec(self, speaker: str) -> tts.Spec:
+        return tts.parse_spec(self.values["voices"][speaker])
+
+    def audio_path(self, key: str) -> Path:
+        return self.audio_dir / f"{key}.wav"
+
+    # the session
+    def attach(self, path: Path, follow: bool = True) -> list[dict]:
+        """Follow this session: its history as turns (not prepared yet), then each new turn as it finishes."""
+        self.detach()
+        src = transcript.Transcript(path)
+        info = transcript.session_info(src.path)
+        with self.lock:
+            self.session, self.source = info, src
+            self.seen, self.since_upgrade = [], 99
+            self.turns = [self.make_turn(r) for r in src.history()]
+        if follow:
+            src.start(self.on_record, lambda e: self.publish({"type": "error", "message": e}))
+        return list(self.turns)
+
+    def detach(self):
+        if self.source is not None:
+            self.source.stop()
+        self.source = None
+
+    def make_turn(self, rec: dict) -> dict:
+        said = rec.get("said") or ""
+        who = (["teacher"] if self.teacher_on and said else []) + (["you"] if self.you_on and said else []) + \
+            ["reader"]
+        segs = [{"id": f"{rec['id']}:{s}", "speaker": s, "kind": KINDS[s], "label": LABELS[s], "text": "",
+                 "audio": {"status": "none"}} for s in who]
+        reader = segs[-1]
+        reader["written"] = rec.get("text") or ""
+        reader["text"] = ear.speakable(reader["written"])  # until it's rewritten
+        for seg in segs:
+            if seg["speaker"] == "you":
+                seg["text"] = ear.your_words(said)
+        return {"id": rec["id"], "time": rec.get("time") or "", "said": said, "session": rec.get("session") or "",
+                "segments": segs, "warnings": [], "verdict": None, "prepared": False, "lock": threading.Lock()}
+
+    def on_record(self, rec: dict):
+        src = self.source
+        if src is None or rec["session"] != src.session:
+            return  # a turn from a session we've left
+        turn = self.make_turn(rec)
+        self.publish({"type": "preparing", "turn": turn["id"]})
+        self.prepare(turn)
+        with self.lock:
+            if self.source is not src:
+                return
+            self.turns.append(turn)
+        self.submit(turn)
+        self.publish({"type": "turn", "turn": turn})
+
+    # preparing: the Teacher's verdict and the rewrite, side by side
+    def prepare(self, turn: dict):
+        with turn["lock"]:
+            if turn["prepared"]:
+                return
+            segs = {s["speaker"]: s for s in turn["segments"]}
+            verdict: dict = {}
+            t = None
+            if "teacher" in segs:
+                t = threading.Thread(target=lambda: verdict.update(self.judge(turn)), daemon=True)
+                t.start()
+            reader = segs["reader"]
+            read = self.values["read"]
+            try:
+                reader["text"] = self.rewrite(reader["written"], request=turn["said"], verbosity=read["verbosity"],
+                                              model=read["model"]) or reader["text"]
+            except ear.ModelError as e:
+                turn["warnings"].append(f"the reply is read as written: {e}")
+            if t is not None:
+                t.join()
+                self.apply(turn, segs, verdict)
+            turn["prepared"] = True
+
+    def judge(self, turn: dict) -> dict:
+        with self.lock:
+            seen, since = list(self.seen), self.since_upgrade
+        try:
+            return self.check(turn["said"], seen=seen, since_upgrade=since, model=self.values["teacher"]["model"])
+        except ear.ModelError as e:
+            return {"error": str(e)}
+
+    def apply(self, turn: dict, segs: dict, verdict: dict):
+        coach = segs["teacher"]
+        if "error" in verdict:
+            turn["warnings"].append(f"the Teacher couldn't judge this one: {verdict['error']}")
+            coach["audio"] = {"status": "silent"}
+            return
+        turn["verdict"] = verdict
+        with self.lock:
+            if verdict["level"] > 0 and verdict["type"] and verdict["type"] not in self.seen:
+                self.seen.append(verdict["type"])
+            self.since_upgrade = 0 if verdict["type"] == "upgrade" else self.since_upgrade + 1
+        if verdict.get("teacher"):
+            coach["text"] = verdict["teacher"]
+            coach["tag"] = f"{verdict['level']} · {verdict['type']}" if verdict["type"] else str(verdict["level"])
+        else:
+            coach["audio"] = {"status": "silent"}
+        if "you" in segs:
+            segs["you"]["text"] = verdict["you"]
+            if verdict.get("strayed"):
+                turn["warnings"].append("the Teacher's corrected message strayed from yours: You says it as written")
+
+    # voicing
+    def voice(self, seg: dict, speed: float | None = None) -> dict:
+        """The line's recording (voiced now, or from the cache), at its voice's speed or `speed`. Prepares the turn
+        first if needed. {"status": "silent"} for a Teacher with nothing to say. Raises tts.EngineError."""
+        turn = self.turn_of(seg)
+        if turn is not None:
+            self.prepare(turn)
+        if seg["audio"].get("status") == "silent" or not seg["text"].strip():
+            seg["audio"] = {"status": "silent"}
+            return seg["audio"]
+        spec = self.spec(seg["speaker"])
+        if speed is not None:
+            spec = tts.Spec(spec.voice, round(speed, 2))
+        info = self.recording(seg["text"], spec)
+        if speed is None:
+            with self.lock:
+                seg["audio"] = {**seg["audio"], **info}
+        return info
+
+    def recording(self, text: str, spec: tts.Spec) -> dict:
+        key = audio_key(text, spec)
+        with self.lock:
+            lock = self.key_locks.setdefault(key, threading.Lock())
+        with lock:  # the voicer and the player may want the same line at once: voiced once
+            p = self.audio_path(key)
+            if not (p.exists() and p.stat().st_size > 0):
+                wav = self.engine.synthesize(text, spec)
+                tmp = p.with_suffix(".part")
+                tmp.write_bytes(wav)
+                tmp.replace(p)
+            return {"key": key, "status": "ready", "speed": spec.speed, "duration_s": tts.wav_length(p.read_bytes())}
+
+    def submit(self, turn: dict):
+        """A prepared new turn: its lines queued for voicing, in order."""
+        for seg in turn["segments"]:
+            if seg["audio"].get("status") != "silent":
+                seg["audio"] = {"status": "queued"}
+                self.q.put(seg)
+
+    def turn_of(self, seg: dict) -> dict | None:
+        with self.lock:
+            return next((t for t in reversed(self.turns) if seg in t["segments"]), None)
+
+    def _voicer(self):
+        while True:
+            seg = self.q.get()
+            try:
+                seg["audio"]["status"] = "voicing"
+                spec = self.spec(seg["speaker"])
+                parts = parts_of(seg["text"])
+                if len(parts) == 1:
+                    info = self.recording(seg["text"], spec)
+                else:
+                    done = []
+                    for text in parts:
+                        got = self.recording(text, spec)
+                        done.append({"key": got["key"], "duration_s": got["duration_s"], "text": text})
+                        with self.lock:
+                            seg["audio"]["parts"], seg["audio"]["count"] = list(done), len(parts)
+                    key = audio_key(seg["text"], spec)
+                    p = self.audio_path(key)
+                    if not p.exists():
+                        wav = tts.join_wavs([self.audio_path(d["key"]).read_bytes() for d in done], PART_PAUSE)
+                        p.with_suffix(".part").write_bytes(wav)
+                        p.with_suffix(".part").replace(p)
+                    info = {"key": key, "status": "ready", "speed": spec.speed,
+                            "duration_s": tts.wav_length(p.read_bytes()), "parts": done, "count": len(parts)}
+                with self.lock:
+                    seg["audio"] = {**seg["audio"], **info}
+            except Exception as e:  # a broken engine mustn't stop the voicer
+                with self.lock:
+                    seg["audio"] = {**seg["audio"], "status": "failed", "error": str(e)}
+                self.publish({"type": "error", "message": f"{seg['label']} not voiced: {e}"})
+            finally:
+                self.q.task_done()
+
+    def wait_idle(self, timeout: float = 10) -> bool:
+        """For tests: True once everything queued has been voiced."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.q.unfinished_tasks == 0:
+                return True
+            time.sleep(0.01)
+        return False

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sayit-session"
+version = "0.1.0"
+description = "Hear your own Claude Code session read aloud: the replies rewritten for the ear, your messages, and a Teacher for your English."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = []  # standard library only; Kokoro gets its own environment (sayit-session setup)
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sayit-session = "sayit_session.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sayit_session*"]
+
+[tool.setuptools.package-data]
+sayit_session = ["prompts/*.md", "kokoro/*.py", "kokoro/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

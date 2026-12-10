@@ -1,0 +1,20 @@
+# Kokoro's environment for sayit's service (tts/services/kokoro_service.py), NVIDIA GPU (onnxruntime-gpu; it uses the system's CUDA, else the CPU), Python 3.14.
+# Installed exactly (uv pip sync): kokoro-onnx declares the CPU onnxruntime, which would replace onnxruntime-gpu.
+# From talking-head-tts's tested requirements-gpu.txt (2026-12-02), without piper-tts.
+attrs==26.1.0
+cffi==2.1.1
+cloudpickle==3.1.2
+dlinfo==2.0.0
+espeakng-loader==0.2.4
+flatbuffers==25.12.19
+joblib==1.6.0
+kokoro-onnx==0.6.1
+numpy==2.5.4
+onnxruntime-gpu==1.31.0
+packaging==26.3
+pathvalidate==3.3.1
+phonemizer==3.4.0
+protobuf==7.36.2
+pycparser==3.12
+soundfile==0.14.0
+typing-extensions==4.16.0

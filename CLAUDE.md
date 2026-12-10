@@ -1,0 +1,29 @@
+# sayit-session: rules for working on it
+
+Hear your own Claude Code session read aloud (README.md); the design and the decisions behind it: DESIGN.md. Derived
+from Sayit (`~/projects/aiengtrainer`, its `sayit read --you`) and the `/sayit` skill (`~/projects/sdlctools/sayit`);
+code copied from them is ours now (each copy says where it came from).
+
+## Git
+
+Local repository only for now (no remote). `main` holds releases, `development` is where work lands; a feature gets
+a branch `feature/<slug>` from `development`, merged back with `git merge --no-ff` once its tests pass. Commit after
+each logical change. `HANDOFF.md` is local (in `.gitignore`).
+
+## Code
+
+- `sayit_session/` is standard library only: it runs with any Python 3.11+. Kokoro runs in its own environment
+  (`sayit-session setup`), as a process (`kokoro/kokoro_service.py`, imports nothing of ours).
+- One process: `cli.py` (the command, the picker, the banner), `core.py` (turns, preparing, voicing), `player.py`
+  (the deck), `transcript/` (the only code that knows Claude Code's transcript format: `last_message.py`),
+  `ear.py` (cleanup, `claude -p`, the rewrite), `teacher.py`, `tts.py` (Kokoro), `setup.py`, `settings.py`,
+  `paths.py`.
+- The models' instructions are `prompts/reader.md` and `prompts/teacher.md`. Your own words are never given to the
+  rewrite (a model asked to voice a request answers it); only the Teacher reads them, and returns JSON.
+- Every folder can be moved by a `SAYIT_SESSION_*` variable (`paths.py`); the tests move them all.
+
+## Tests
+
+`.venv/bin/pytest` (set up: `uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[dev]'`).
+No GPU, no network, no real model: `claude` and Kokoro are faked (`tests/conftest.py`). Every feature comes with
+tests.

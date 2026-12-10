@@ -1,0 +1,63 @@
+# sayit-session
+
+Hear your own Claude Code session read aloud. Each of Claude's replies is rewritten for the ear (tables, lists, code
+and paths turned into plain spoken sentences) and read as it finishes. Your own messages can be said too, in your
+voice, and a Teacher can point out the mistakes in your English as you work.
+
+```bash
+sayit-session setup                 # once: Kokoro's files and its own Python environment, then a test sentence
+sayit-session                       # pick one of your recent sessions, then listen
+sayit-session ea55d16c              # that session (an id or a unique prefix of one)
+sayit-session ea55 --you --teacher  # your messages too, and the Teacher
+sayit-session --preset english      # a settings preset laid over your global settings
+sayit-session sessions              # the recent sessions
+sayit-session settings              # what's in effect, and where each value comes from
+sayit-session voices                # Kokoro's voices
+```
+
+Run it in a terminal of its own, next to Claude Code. It starts the voice engine, follows the session, and plays.
+Nothing in the session or your project is touched: it only reads the transcript.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| space | pause, resume |
+| ← → · n p | previous / next line · previous / next reply |
+| Home End | the first reply · the end (new replies play as they finish) |
+| j l · r | 10 s back / forward · this line again |
+| ↑ ↓ | faster / slower |
+| y s t | your message again · slower · the Teacher again |
+| u e | your messages on/off · the Teacher on/off (from the next reply) |
+| c | another session |
+| w ? q | words lit on/off · the keys · quit |
+
+## A turn
+
+1. **Teacher** (`--teacher`, only when there's something worth saying): a short spoken correction, from the English
+   trainer's rubric: a more natural phrasing (level 1), a mistake and why (2), a mini-lesson for a mistake that hides
+   the meaning or one you've made before in this session (3).
+2. **You** (`--you`): your message; corrected when the Teacher is on.
+3. **Reader**: Claude's reply for the ear, at your verbosity (`-v 1` headline … `3` faithful … `5` taught).
+
+## Needs
+
+Python 3.11+ (standard library only), Claude Code (`claude`, logged in: the rewrite and the Teacher are `claude -p
+--model haiku`), `uv` (setup makes Kokoro's environment with it), and `pw-play`, `paplay` or `aplay`.
+
+## Settings
+
+`~/.config/sayit-session/settings.toml`, written with comments the first time. A preset
+(`~/.config/sayit-session/presets/NAME.toml`, or any path) holds only what it changes:
+
+```toml
+# ~/.config/sayit-session/presets/english.toml
+[roles]
+you = true
+teacher = true
+
+[read]
+verbosity = 2
+```
+
+How it's built and why: [DESIGN.md](DESIGN.md). Working on it: [CLAUDE.md](CLAUDE.md).

@@ -1,0 +1,386 @@
+"""sayit-session: hear your Claude Code session read aloud, your own messages too, and a Teacher for your English.
+
+    sayit-session [SESSION] [--you] [--teacher] [--preset NAME] [-v N] [--model M] [--speed X] [--last]
+    sayit-session sessions [-n N] [--here]      the recent sessions
+    sayit-session setup [--models DIR] [--cpu | --gpu]
+    sayit-session voices                        Kokoro's voices
+    sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
+
+Standard library only: it runs with any Python 3.11+.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import queue
+import shutil
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__, paths, settings as sm, setup as setup_mod, transcript, tts
+from .core import Reader
+from .player import Banner, Deck, audio_command
+
+COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+STYLE = {"bold": "1", "dim": "2", "warn": "33", "coach": "36", "you": "32", "lead": "35", "on": "1;32"}
+KEYS_HELP = ("space pause · ← → line · n p turn · Home End · j l 10 s · ↑ ↓ speed · r again · y your message · "
+             "s it slower · t the Teacher · w words · u you on/off · e teacher on/off · c another session · q quit")
+
+
+def paint(text: str, style: str) -> str:
+    return f"\033[{STYLE[style]}m{text}\033[0m" if COLOR else text
+
+
+def ago(ts: float) -> str:
+    s = max(0, time.time() - ts)
+    for unit, n in (("d", 86400), ("h", 3600), ("min", 60)):
+        if s >= n:
+            return f"{int(s // n)} {unit} ago"
+    return "just now"
+
+
+def local_time(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().strftime("%H:%M:%S")
+    except ValueError:
+        return "--:--:--"
+
+
+def home_short(path: str) -> str:
+    h = str(Path.home())
+    return "~" + path[len(h):] if path.startswith(h) else path
+
+
+def session_line(i: int, s: dict, width: int) -> str:
+    head = f"{i:>3}  {s['id'][:8]}  {ago(s['modified']):>11}  "
+    rest = f"{s['title'] or '(no title yet)'}  {paint(home_short(s['cwd']), 'dim')}"
+    return head + rest if len(head) + len(s["title"]) < width else head + rest[:width - len(head)]
+
+
+def show_turn(turn: dict, out=None):
+    out = out or sys.stdout
+    head = f"— {local_time(turn['time'])}"
+    v = turn.get("verdict")
+    if v and v["level"]:
+        head += f" · level {v['level']}" + (f" · {v['type']}" if v["type"] else "")
+    print(paint(head, "dim"), file=out)
+    said = " ".join(turn["said"].split())
+    if said:
+        print(paint(f"  you wrote: {said[:300] + ('…' if len(said) > 300 else '')}", "dim"), file=out)
+    for seg in turn["segments"]:
+        status = seg["audio"].get("status", "")
+        if status == "silent":
+            continue
+        mark = paint(" ✗", "warn") if status == "failed" else ""
+        tag = f" [{seg['tag']}]" if seg.get("tag") else ""
+        print(f"  {paint(seg['label'] + tag + ':', seg['kind'])} {seg['text']}{mark}", file=out)
+    for w in turn["warnings"]:
+        print(paint(f"  ! {w}", "warn"), file=out)
+    out.flush()
+
+
+# choosing a session
+def pick(here: bool = False, inp=input) -> Path | None:
+    """The recent sessions, numbered; the one chosen (Enter: the newest), or None to quit."""
+    shown, limit = [], 15
+    while True:
+        sessions = transcript.list_sessions(limit, cwd=os.getcwd() if here else None)
+        if not sessions:
+            print("no Claude Code sessions" + (" started in this folder" if here else "") +
+                  f" under {paths.projects_dir()}")
+            return None
+        width = shutil.get_terminal_size((100, 30)).columns
+        print(paint("Recent Claude Code sessions, newest first:", "bold"))
+        for i, s in enumerate(sessions[len(shown):], len(shown) + 1):
+            print(session_line(i, s, width))
+        shown = sessions
+        try:
+            answer = inp(paint("Which one? a number or an id (Enter: 1 · m: more · q: quit) › ", "bold")).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return None
+        if answer in ("q", "quit"):
+            return None
+        if answer == "m":
+            limit += 15
+            continue
+        if answer == "":
+            return Path(sessions[0]["path"])
+        if answer.isdigit() and 1 <= int(answer) <= len(sessions):
+            return Path(sessions[int(answer) - 1]["path"])
+        try:
+            return transcript.find_transcript(answer)
+        except transcript.SourceError as e:
+            print(paint(f"  {e}", "warn"))
+
+
+# the screen
+class View:
+    """The banner (the session, the engine, how it's read, the switches) pinned over the player."""
+
+    def __init__(self, reader: Reader, engine: tts.Kokoro, values: dict, preset: str | None):
+        self.reader, self.engine, self.values, self.preset = reader, engine, values, preset
+        self.banner = Banner()
+        self.deck: Deck | None = None
+        self.events: queue.Queue = queue.Queue()
+        self.next = "quit"  # what follows the player: quit, or pick another session
+
+    def lines(self) -> list[str]:
+        width = max(60, min(shutil.get_terminal_size((100, 30)).columns, 120))
+        inner = width - 4
+
+        def row(text: str, plain: str | None = None) -> str:
+            plain = text if plain is None else plain
+            if len(plain) > inner:
+                text = plain = plain[:inner - 1] + "…"
+            return paint("│ ", "dim") + text + " " * max(0, inner - len(plain)) + paint(" │", "dim")
+
+        title = f"─ sayit-session {__version__} "
+        s = self.reader.session or {}
+        n = len(self.reader.turns)
+        e = self.engine
+        engine = {"ready": f"kokoro ✓ {e.info.get('device', '')}" + ("" if e.info.get("managed") else
+                                                                     " (already running)"),
+                  "starting": "kokoro … starting", "failed": f"kokoro ✗ {e.reason}"}.get(e.state, "kokoro (stopped)")
+        read = self.values["read"]
+        how = "as written" if read["model"] == "none" else f"{read['model']} · verbosity {read['verbosity']}"
+        on = {True: "● on ", False: "○ off"}
+        you, teach = self.reader.you_on, self.reader.teacher_on
+        switches = f"[u] you {on[you]}   [e] teacher {on[teach]}   [c] session   [?] keys   [q] quit"
+        styled = switches.replace(f"you {on[you]}", paint(f"you {on[you]}", "on" if you else "dim")).replace(
+            f"teacher {on[teach]}", paint(f"teacher {on[teach]}", "on" if teach else "dim"))
+        return [paint("╭" + title + "─" * max(0, width - 2 - len(title)) + "╮", "dim"),
+                row(f"session  {s.get('id', '')[:8]} {s.get('title') or ''} · {home_short(s.get('cwd', ''))} · "
+                    f"{n} repl{'y' if n == 1 else 'ies'}"),
+                row(f"engine   {engine}"),
+                row(f"reading  {how}" + (f" · preset {self.preset}" if self.preset else "")),
+                row(styled, switches),
+                paint("╰" + "─" * (width - 2) + "╯", "dim")]
+
+    def on_event(self, e: dict):
+        d = self.deck
+        kind = e.get("type")
+        if kind == "turn":
+            d.add_turn(e["turn"])
+            self.banner.update(self.lines())
+        elif kind == "preparing":
+            d.say("a new reply: preparing it…")
+        elif kind == "error":
+            d.say(f"! {e['message']}", "warn")
+        elif kind == "_engine":
+            self.banner.update(self.lines())
+            if self.engine.state == "failed":
+                d.say(f"! {self.engine.reason}", "warn")
+
+    def on_key(self, k: str) -> bool:
+        d, r = self.deck, self.reader
+        if k == "u":
+            r.you_on = not r.you_on
+            d.say(f"— your messages {'on' if r.you_on else 'off'}, from the next reply")
+        elif k == "e":
+            r.teacher_on = not r.teacher_on
+            d.say(f"— the Teacher {'on' if r.teacher_on else 'off'}, from the next reply")
+        elif k == "c":
+            self.next = "pick"
+            self.events.put({"type": "_quit"})
+        elif k == "?":
+            d.say(KEYS_HELP)
+        else:
+            return False
+        self.banner.update(self.lines())
+        return True
+
+    def play(self, turns: list[dict], last: bool, speed: float, audio: str):
+        self.next = "quit"
+        d = self.deck = Deck(self.reader, show_turn, paint, live=True, audio=audio)
+        d.tempo = speed
+        d.hint = "space ⏯ ←→ line n/p turn ↑↓ speed y s t · u you · e teacher · c session · ? keys · q quit"
+        start = None
+        if last and turns:
+            start = next(k for k, (ti, _) in enumerate([(ti, s) for ti, t in enumerate(turns) for s in t["segments"]])
+                         if ti == len(turns) - 1)
+        if d.status_on:
+            self.banner.pin(self.lines())
+        d.load_turns(turns, start)
+        if start is None:
+            d.wanted = len(d.items)  # nothing from the history is prepared until you go back to it
+            d.say(f"{len(turns)} replies so far (← or Home goes back to them); new ones play as they finish"
+                  if turns else "no replies yet: they play as they finish")
+        try:
+            d.run(self.events, self.on_event, self.on_key)
+        finally:
+            self.banner.unpin()
+
+
+def run(a) -> int:
+    sm.ensure_global()
+    overrides = {}
+    if a.you is not None:
+        overrides["roles.you"] = a.you
+    if a.teacher is not None:
+        overrides["roles.teacher"] = a.teacher
+    if a.verbosity is not None:
+        overrides["read.verbosity"] = a.verbosity
+    if a.model:
+        overrides["read.model"] = a.model
+    if a.speed is not None:
+        overrides["player.speed"] = a.speed
+    if a.cpu:
+        overrides["engine.device"] = "cpu"
+    try:
+        values, _ = sm.resolve(a.preset, overrides)
+        for who, spec in values["voices"].items():
+            tts.parse_spec(spec)
+    except (sm.SettingsError, ValueError) as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 2
+    path = None
+    if a.session:
+        try:
+            path = transcript.find_transcript(a.session)
+        except transcript.SourceError as e:
+            print(f"sayit-session: {e}", file=sys.stderr)
+            return 2
+    eng = values["engine"]
+    engine = tts.Kokoro(eng["port"], eng["device"], eng["models"])
+    reader = Reader(values, engine)
+    view = View(reader, engine, values, a.preset)
+    reader.publish = view.events.put
+
+    def start_engine():
+        engine.start()
+        view.events.put({"type": "_engine"})
+    engine.state = "starting"
+    threading.Thread(target=start_engine, daemon=True).start()
+    audio = audio_command(saved=values["player"]["audio"])
+    try:
+        while True:
+            if path is None:
+                if not sys.stdin.isatty():
+                    found = transcript.list_sessions(1)
+                    path = Path(found[0]["path"]) if found else None
+                else:
+                    path = pick(a.here)
+                if path is None:
+                    return 0
+            turns = reader.attach(path)
+            view.play(turns, a.last, values["player"]["speed"], audio)
+            if view.next != "pick":
+                return 0
+            path, a.last = None, False
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        reader.detach()
+        if engine.proc is not None:
+            print(paint("stopping Kokoro…", "dim"), flush=True)
+        engine.stop()
+
+
+def cmd_sessions(a) -> int:
+    width = shutil.get_terminal_size((100, 30)).columns
+    sessions = transcript.list_sessions(a.n, cwd=os.getcwd() if a.here else None)
+    for i, s in enumerate(sessions, 1):
+        print(session_line(i, s, width))
+    if not sessions:
+        print(f"no Claude Code sessions under {paths.projects_dir()}")
+    return 0
+
+
+def cmd_setup(a) -> int:
+    try:
+        setup_mod.setup(Path(a.models).expanduser() if a.models else None,
+                        "gpu" if a.gpu else "cpu" if a.cpu else None)
+    except setup_mod.SetupError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_voices(a) -> int:
+    values, _ = sm.resolve(None)
+    e = values["engine"]
+    k = tts.Kokoro(e["port"], e["device"], e["models"])
+    try:
+        if not k.start():
+            print(f"sayit-session: {k.reason}", file=sys.stderr)
+            return 1
+        for v in k.voices():
+            print(f"{v['id']:14} {v.get('lang', ''):6} {v.get('gender', '')}")
+        print(paint("a voice in the settings: [voices] reader = \"bf_emma@1.0\" (voice@speed)", "dim"))
+    finally:
+        k.stop()
+    return 0
+
+
+def cmd_settings(a) -> int:
+    g = sm.ensure_global()
+    try:
+        values, sources = sm.resolve(a.preset)
+    except sm.SettingsError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 2
+    print(f"settings  {g}" + (f"  + preset {sm.preset_path(a.preset)}" if a.preset else ""))
+    print(f"presets   {paths.presets_dir()}/NAME.toml")
+    print(f"data      {paths.data_home()}")
+    st = setup_mod.status()
+    print("kokoro    " + ("set up" if st["python"] and not st["missing"] else "not set up: sayit-session setup")
+          + (f" ({st['variant']})" if st["variant"] else ""))
+    print()
+    for full in sm.TYPES:
+        section, _, key = full.partition(".")
+        src = sources[full]
+        print(f"{full:16} {values[section][key]!r:24} {paint(src if src in ('default', 'flag') else home_short(src), 'dim')}")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
+                                epilog="also: sayit-session sessions | setup | voices | settings (each with --help)")
+    p.add_argument("session", nargs="?", help="a session id or a unique prefix of one (default: pick from a list)")
+    p.add_argument("--you", action=argparse.BooleanOptionalAction, default=None,
+                   help="your own messages said too, in your voice (roles.you)")
+    p.add_argument("--teacher", action=argparse.BooleanOptionalAction, default=None,
+                   help="the Teacher: your English corrected when it's worth it (roles.teacher)")
+    p.add_argument("--preset", help="a settings file laid over the global one: a name in the presets folder, or a path")
+    p.add_argument("-v", "--verbosity", type=int, choices=range(1, 6), metavar="1-5",
+                   help="how much of each reply you hear: 1 headline … 3 faithful … 5 taught (read.verbosity)")
+    p.add_argument("--model", help="the model that rewrites the replies; none: read as written (read.model)")
+    p.add_argument("--speed", type=float, help="the speed you start at, 0.5 to 2.0 (player.speed)")
+    p.add_argument("--last", action="store_true", help="play the last reply now, then wait for new ones")
+    p.add_argument("--here", action="store_true", help="the list shows only sessions started in this folder")
+    p.add_argument("--cpu", action="store_true", help="Kokoro on the CPU (engine.device)")
+    p.add_argument("--version", action="version", version=f"sayit-session {__version__}")
+    return p
+
+
+def sub_parser(name: str) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog=f"sayit-session {name}")
+    if name == "sessions":
+        p.add_argument("-n", type=int, default=15, help="how many (default 15)")
+        p.add_argument("--here", action="store_true", help="only those started in this folder")
+    elif name == "setup":
+        p.add_argument("--models", help="a folder that has kokoro-v1.0.onnx and voices-v1.0.bin")
+        g = p.add_mutually_exclusive_group()
+        g.add_argument("--gpu", action="store_true", help="the GPU build of onnxruntime (default: when nvidia-smi answers)")
+        g.add_argument("--cpu", action="store_true", help="the CPU build")
+    elif name == "settings":
+        p.add_argument("--preset", help="show it laid over the global file")
+    return p
+
+
+COMMANDS = {"sessions": cmd_sessions, "setup": cmd_setup, "voices": cmd_voices, "settings": cmd_settings}
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in COMMANDS:
+        return COMMANDS[argv[0]](sub_parser(argv[0]).parse_args(argv[1:]))
+    return run(parser().parse_args(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

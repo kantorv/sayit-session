@@ -1,0 +1,190 @@
+"""sayit-session setup: Kokoro's model files and its own Python environment, in the data folder, then a test sentence.
+
+    <data>/models/kokoro/    kokoro-v1.0.onnx, voices-v1.0.bin (linked from a folder that has them, else downloaded,
+                             checksums checked)
+    <data>/runtime/kokoro/   a Python 3.14 environment (uv) with kokoro-onnx; onnxruntime-gpu when an NVIDIA GPU
+                             answers (or --gpu), else the CPU build; variant.txt says which
+
+Files already on this machine are looked for in Sayit's places (its data folder and its engines.toml) and in a
+folder given with --models; they're hard-linked (copied across file systems), so sayit-session doesn't depend on them.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+import tomllib
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+from . import paths, tts
+
+RELEASE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+FILES = {
+    "kokoro-v1.0.onnx": {"size": 325532387,
+                         "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"},
+    "voices-v1.0.bin": {"size": 28214398,
+                        "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"},
+}
+PYTHON = "3.14"
+Say = Callable[[str], object]
+
+
+class SetupError(Exception):
+    pass
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while block := f.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+
+def good(path: Path) -> bool:
+    expect = FILES[path.name]
+    return path.is_file() and path.stat().st_size == expect["size"] and sha256(path) == expect["sha256"]
+
+
+def candidates() -> list[Path]:
+    """Folders on this machine that may hold the files: Sayit's own, and the paths in Sayit's engines.toml."""
+    home = Path.home()
+    out = [home / ".local/share/sayit/models/kokoro", home / ".local/share/aiengtrainer/models/kokoro"]
+    for conf in (home / ".config/sayit/engines.toml", home / ".config/aiengtrainer/engines.toml"):
+        try:
+            data = tomllib.loads(conf.read_text())
+        except (OSError, tomllib.TOMLDecodeError):
+            continue
+        for section in (data.get("tts") or {}, data.get("engines") or {}):
+            for c in section.values():
+                if isinstance(c, dict) and c.get("path"):
+                    out.append(Path(c["path"]).expanduser())
+    return [p for p in dict.fromkeys(out) if p.is_dir()]
+
+
+def link(src: Path, dest: Path):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".part")
+    tmp.unlink(missing_ok=True)
+    try:
+        os.link(src, tmp)
+    except OSError:  # another file system, or no hard links: a copy
+        shutil.copyfile(src, tmp)
+    tmp.replace(dest)
+
+
+def download(name: str, dest: Path, say: Say):
+    expect = FILES[name]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    say(f"  downloading {name} ({expect['size'] / 1e6:.0f} MB)")
+    shown = time.monotonic()
+    with urllib.request.urlopen(f"{RELEASE}/{name}", timeout=60) as r, part.open("wb") as out:
+        done = 0
+        while block := r.read(1 << 20):
+            out.write(block)
+            done += len(block)
+            if time.monotonic() - shown > 5:
+                say(f"    {done * 100 // expect['size']}%")
+                shown = time.monotonic()
+    if part.stat().st_size != expect["size"] or sha256(part) != expect["sha256"]:
+        part.unlink()
+        raise SetupError(f"{name}: not the expected file (size or checksum): not used")
+    part.replace(dest)
+
+
+def model_files(given: Path | None, say: Say) -> Path:
+    folder = paths.models_dir()
+    for name in FILES:
+        dest = folder / name
+        if good(dest):
+            say(f"  {name}: there")
+            continue
+        sources = [given] if given else candidates()
+        found = next((s / name for s in sources if s and good(s / name)), None)
+        if given and found is None:
+            raise SetupError(f"{given / name}: missing or not the expected file")
+        if found:
+            link(found, dest)
+            say(f"  {name}: from {found.parent}")
+        else:
+            download(name, dest, say)
+    return folder
+
+
+def nvidia() -> bool:
+    if not shutil.which("nvidia-smi"):
+        return False
+    try:
+        done = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and "GPU" in done.stdout
+
+
+def run(argv: list[str]):
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
+    if done.returncode != 0:
+        raise SetupError(f"{' '.join(argv[:3])} … failed: {(done.stderr or done.stdout).strip()[-400:]}")
+
+
+def environment(variant: str, say: Say) -> Path:
+    uv = shutil.which("uv")
+    if not uv:
+        raise SetupError("uv not found: it makes Kokoro's environment; install it: https://docs.astral.sh/uv/")
+    folder, python = paths.runtime_dir(), paths.runtime_python()
+    if not python.exists():
+        say(f"  making its environment: {folder} (Python {PYTHON})")
+        run([uv, "venv", "--python", PYTHON, str(folder)])
+    say(f"  installing kokoro-onnx ({variant})")
+    run([uv, "pip", "sync", "--python", str(python), str(paths.PACKAGE / "kokoro" / f"requirements-{variant}.txt")])
+    run([str(python), "-c", "import kokoro_onnx"])
+    (folder / "variant.txt").write_text(variant + "\n")
+    return python
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test(device: str) -> str:
+    k = tts.Kokoro(free_port(), device)
+    try:
+        if not k.start():
+            raise SetupError(k.reason)
+        t = time.monotonic()
+        wav = k.synthesize("This is sayit-session's test sentence.", tts.Spec("af_heart"))
+        return f"{tts.wav_length(wav)} s of speech in {time.monotonic() - t:.1f} s on {k.info.get('device', device)}"
+    finally:
+        k.stop()
+
+
+def setup(models: Path | None = None, variant: str | None = None, say: Say = print):
+    variant = variant or ("gpu" if nvidia() else "cpu")
+    say("Kokoro's files:")
+    model_files(models, say)
+    say("Kokoro's environment:")
+    environment(variant, say)
+    say("a test sentence:")
+    say("  " + test("cuda" if variant == "gpu" else "cpu"))
+    say("ready: sayit-session (or sayit-session SESSION)")
+
+
+def status() -> dict:
+    folder = paths.models_dir()
+    return {"models": str(folder), "missing": tts.missing_files(folder),
+            "python": str(paths.runtime_python()) if paths.runtime_python().exists() else "",
+            "variant": (paths.runtime_dir() / "variant.txt").read_text().strip()
+            if (paths.runtime_dir() / "variant.txt").exists() else ""}
+
+
+if __name__ == "__main__":
+    print(json.dumps(status(), indent=2))
