@@ -746,9 +746,8 @@ class Deck:
             sys.stdout.write("\r\033[K")
             self.status_len = 0
 
-    def draw(self, note: str = ""):
-        if not self.status_on:
-            return
+    def status_line(self, width: int, note: str = "") -> str:
+        """The bar: what plays, where, the speed, and the words being said (or the keys, when nothing plays)."""
         a = self.audio
         if self.cur is None:
             line = "■ the end · new turns play as they arrive" if self.at_end and self.live else "■"
@@ -760,14 +759,17 @@ class Deck:
         if not note and self.job:
             note = "voicing…" if self.job["kind"] == "load" else f"voicing at {self.job['tempo']:.1f}×…"
         line += f" · {self.tempo:.1f}×" + (f" · {note}" if note else "") + ("" if self.enabled else f" · {self.off_note}")
-        width = shutil.get_terminal_size((100, 20)).columns - 1
         words = self.ticker_line(width - len(line) - 3) if self.cur is not None else ""
         if words:
-            out = self.paint(line, "dim") + self.paint(" │ ", "dim") + words
-        else:
-            line += "   " + self.hint
-            out = self.paint(line[:width], "dim")
-        sys.stdout.write("\r\033[K" + out)
+            return self.paint(line, "dim") + self.paint(" │ ", "dim") + words
+        line += "   " + self.hint
+        return self.paint(line[:width], "dim")
+
+    def draw(self, note: str = ""):
+        if not self.status_on:
+            return
+        width = shutil.get_terminal_size((100, 20)).columns - 1
+        sys.stdout.write("\r\033[K" + self.status_line(width, note))
         sys.stdout.flush()
         self.status_len = width
 
