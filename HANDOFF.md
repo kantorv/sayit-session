@@ -10,11 +10,12 @@ Nothing is half-done. sayit-session 0.1.0 was built in one day (2026-12-10) from
 the user's feedback while they ran it on a real session (the jira-sdlc one): the Teacher's one point (SES-2), the
 transcript view (SES-3), the words in the active row (SES-4), the keys by line and sentence (SES-5), each line's
 state (SES-6), your original message first: You, Teacher, Corrected, Reader, all four spoken (SES-17), every state
-as an icon (SES-18), a dim line between replies (SES-19). All on `development`, 43 tests passing. `main` has only
+as an icon (SES-18), a dim line between replies (SES-19), and on 2026-12-11 [quote] and [code] placeholders instead of
+"I quoted a few lines" (SES-20). All on `development`, 44 tests passing. `main` has only
 the first commit: no release yet.
 
-**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-18 and
-SES-19, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
+**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-18 to
+SES-20, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
 `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
 
 ## How we work (agreed with the user)

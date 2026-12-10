@@ -37,16 +37,25 @@ def speakable(text: str) -> str:
     return "\n\n".join(p for p in paragraphs if p)
 
 
-def pasted_code_said(text: str) -> str:
-    """Your own message as said back: a fenced block of code or output you pasted becomes one sentence, and so do
-    the lines you quoted (each starting with >): they're someone else's words, not yours."""
-    text = re.sub(r"```[^\n]*\n.*?(?:```|\Z)", "\n\nI pasted a block of code or output.\n\n", text, flags=re.S)
-    return re.sub(r"(?:^[ \t]*>.*(?:\n|\Z))+", "\n\nI quoted a few lines.\n\n", text, flags=re.M)
+CODE, QUOTE = "[code]", "[quote]"  # what stands for a block you pasted, and for lines you quoted
+
+
+def mark_pasted(text: str) -> str:
+    """Your message with what isn't your own words replaced by a placeholder: a fenced block of code or output by
+    [code], a run of lines you quoted (each starting with >) by [quote]."""
+    text = re.sub(r"```[^\n]*\n.*?(?:```|\Z)", f"\n\n{CODE}\n\n", text, flags=re.S)
+    return re.sub(r"(?:^[ \t]*>.*(?:\n|\Z))+", f"\n\n{QUOTE}\n\n", text, flags=re.M)
 
 
 def your_words(said: str) -> str:
-    """Your message as You says it (when the Teacher doesn't correct it): the pasted blocks and the marks out."""
-    return speakable(pasted_code_said(said))
+    """Your message as shown: the marks out, the placeholders in."""
+    return speakable(mark_pasted(said))
+
+
+def spoken(shown: str) -> str:
+    """What a voice says of a line shown with placeholders: the placeholders left out (a pause where they were)."""
+    text = re.sub(r"[ \t]*\[(?:code|quote)\][ \t]*", "\n\n", shown)
+    return "\n\n".join(p.strip() for p in re.split(r"\n\s*\n", text) if p.strip())
 
 
 def prompt(name: str) -> str:

@@ -72,9 +72,10 @@ def seg_text(turn: dict, seg: dict) -> tuple[str, str]:
         if not seg["text"]:
             return ("checking your English…" if turn.get("preparing") else "not checked yet"), "dim"
         return (f"[{seg['tag']}] " if seg.get("tag") else "") + seg["text"], "coach"
+    shown = seg.get("shown") or seg["text"]  # your message with its [quote] and [code]
     if status == "failed":
-        return "✗ " + seg["text"], "warn"
-    return seg["text"], seg["kind"]
+        return "✗ " + shown, "warn"
+    return shown, seg["kind"]
 
 
 def rows(turns: list[dict], items: list[tuple[int, dict]]) -> list[dict]:

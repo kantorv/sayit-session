@@ -63,7 +63,7 @@ def check(said: str, *, seen: list[str] | tuple = (), since_upgrade: int = 99, m
     couldn't be."""
     written = ear.your_words(said)
     instructions = ear.prompt("teacher")
-    asked = ask_input(ear.pasted_code_said(said), list(seen), min(since_upgrade, 3))
+    asked = ask_input(ear.mark_pasted(said), list(seen), min(since_upgrade, 3))
     k = ear.key("teacher", model, instructions, asked)
     kept = paths.cache_dir("teacher") / f"{k}.json"
     if kept.exists():
