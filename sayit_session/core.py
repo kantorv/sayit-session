@@ -131,6 +131,15 @@ class Reader:
 
     # preparing: the Teacher's verdict and the rewrite, side by side
     def prepare(self, turn: dict):
+        if turn["prepared"]:
+            return
+        turn["preparing"] = True  # shown: the models are working on this turn
+        try:
+            self._prepare(turn)
+        finally:
+            turn["preparing"] = False
+
+    def _prepare(self, turn: dict):
         with turn["lock"]:
             if turn["prepared"]:
                 return
@@ -194,7 +203,14 @@ class Reader:
         spec = self.spec(seg["speaker"])
         if speed is not None:
             spec = tts.Spec(spec.voice, round(speed, 2))
-        info = self.recording(seg["text"], spec)
+        if speed is None and seg["audio"].get("status") != "ready":
+            seg["audio"] = {**seg["audio"], "status": "voicing"}  # shown: the engine is working on this line
+        try:
+            info = self.recording(seg["text"], spec)
+        except Exception as e:
+            if speed is None:
+                seg["audio"] = {"status": "failed", "error": str(e)}
+            raise
         if speed is None:
             with self.lock:
                 seg["audio"] = {**seg["audio"], **info}

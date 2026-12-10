@@ -18,7 +18,8 @@ from typing import Callable
 from .player import Deck
 
 LABEL_WIDTH = 10
-TIME_WIDTH = 9
+TIME_WIDTH = 10   # the time, or on the line in focus what it's doing (playing, paused, preparing, voicing …)
+STATE_STYLE = {"playing": "on", "paused": "warn", "preparing": "coach", "voicing": "coach", "failed": "warn"}
 
 
 def cells(text: str) -> int:
@@ -60,7 +61,7 @@ def seg_text(turn: dict, seg: dict) -> tuple[str, str]:
             v = turn.get("verdict")
             return ("✓ nothing to correct" if v else "– couldn't judge this one"), "dim"
         if not seg["text"]:
-            return "…", "dim"
+            return ("checking your English…" if turn.get("preparing") else "not checked yet"), "dim"
         return (f"[{seg['tag']}] " if seg.get("tag") else "") + seg["text"], "coach"
     if status == "failed":
         return "✗ " + seg["text"], "warn"
@@ -133,21 +134,26 @@ class TranscriptDeck(Deck):
         focus = next((k for k, r in enumerate(all_rows) if r["item"] == self.cur), None) \
             if self.cur is not None else None
         start = window(len(all_rows), body_height, focus)
-        playing = "❚❚" if self.audio.paused else "▶"
         body = []
         for k, r in enumerate(all_rows[start:start + body_height], start):
             active = focus is not None and k == focus
-            mark = playing if active else " "
-            head = f"{mark} {pad(r['time'], TIME_WIDTH - 2)}{pad(r['label'], LABEL_WIDTH)}"
-            room = max(4, width - cells(head) - 1)
+            state = self.line_state(r["item"]) if r["item"] is not None else "none"
+            mark, word = self.STATES[state]
+            mark = pad(mark, 2)
+            shown = self.paint(mark, STATE_STYLE.get(state, "dim"))
+            if active:  # what it's doing, in words, where the time was
+                lead = pad(word, TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
+            else:
+                lead = pad(r["time"], TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
+            room = max(4, width - cells(mark) - 1 - cells(lead) - 1)
             text = cut(r["text"], room)
             if active:
-                said = self.ticker_line(room)  # the words being said, the current one lit, scrolling with the voice
-                body.append(self.paint(head, "active") + said if said else
-                            self.paint(pad(head + text, width - 1), "active"))
+                said = self.ticker_line(room) if state in ("playing", "paused") else ""
+                body.append(shown + " " + self.paint(lead, "active") + (
+                    said or self.paint(pad(text, room), "active")))
             else:
                 styled = self.paint(text, r["style"]) if r["style"] in ("dim", "warn") else text
-                body.append(self.paint(head, "dim") + styled)
+                body.append(shown + " " + self.paint(lead, "dim") + styled)
         if not all_rows:
             body.append(self.paint("  no replies yet: they play as they finish", "dim"))
         body += [""] * (body_height - len(body))

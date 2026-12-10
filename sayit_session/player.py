@@ -658,8 +658,16 @@ class Deck:
     def key(self, k: str):
         a = self.audio
         if k in ("space", "k"):
-            if self.cur is None and not self.at_end and self.items:
+            state = self.line_state(self.cur) if self.cur is not None else ""
+            if self.cur is None and self.at_end:
+                self.say("nothing is playing: new replies play as they finish (↑ or Home goes back to the others)")
+            elif state in ("preparing", "voicing"):
+                self.say(f"this line is still being {'prepared by the model' if state == 'preparing' else 'voiced'}"
+                         ": it plays as soon as it's ready")
+            elif self.cur is None and not self.at_end and self.items:
                 self.go(0)
+            elif a.path is None and self.cur is not None:
+                self.start_current()
             elif a.path is not None and a.paused and a.position() >= a.duration - 0.05 and self.cur is not None:
                 self.go(self.cur + 1)
             else:
@@ -790,6 +798,27 @@ class Deck:
             sys.stdout.write("\r\033[K")
             self.status_len = 0
 
+    # what a line is doing
+    STATES = {"playing": ("▶", "playing"), "paused": ("❚❚", "paused"), "preparing": ("⋯", "preparing"),
+              "voicing": ("◌", "voicing"), "waiting": ("·", "waiting"), "ready": ("•", "voiced"),
+              "failed": ("✗", "failed"), "silent": (" ", ""), "none": (" ", "")}
+
+    def line_state(self, n: int) -> str:
+        """playing · paused (the line loaded) · preparing (the models) · voicing (the engine) · waiting · ready
+        (voiced, not playing) · failed · silent (nothing to say) · none (nothing done yet)."""
+        ti, seg = self.items[n]
+        turn = self.turns[ti] if ti < len(self.turns) else {}
+        status = (seg.get("audio") or {}).get("status")
+        if n == self.cur and self.audio.path is not None:
+            return "paused" if self.audio.paused else "playing" if self.audio.busy() else "ready"
+        if turn.get("preparing"):
+            return "preparing"
+        if status in ("queued", "voicing") or (n == self.cur and self.job and self.job.get("n") == n):
+            return "voicing"
+        if status in ("ready", "failed", "silent"):
+            return status
+        return "waiting" if n == self.cur else "none"
+
     def status_line(self, width: int, note: str = "", words: bool = True) -> str:
         """The bar: what plays, where, the speed, and the words being said (or the keys, when nothing plays or
         `words` is False: the transcript view lights them in the line's own row)."""
@@ -798,11 +827,11 @@ class Deck:
             line = "■ the end · new turns play as they arrive" if self.at_end and self.live else "■"
         else:
             ti, seg = self.items[self.cur]
-            state = "❚❚" if a.paused else ("▶" if a.busy() else "…")
-            line = (f"{state} turn {ti + 1}/{len(self.turns)} · {self.label(seg)} · "
-                    f"{clock(a.position())}/{clock(a.duration)}")
-        if not note and self.job:
-            note = "voicing…" if self.job["kind"] == "load" else f"voicing at {self.job['tempo']:.1f}×…"
+            mark, word = self.STATES[self.line_state(self.cur)]
+            line = (f"{mark} {word.upper()} · turn {ti + 1}/{len(self.turns)} · {self.label(seg)}" +
+                    (f" · {clock(a.position())}/{clock(a.duration)}" if a.path is not None else ""))
+        if not note and self.job and self.job["kind"] == "tempo":
+            note = f"voicing at {self.job['tempo']:.1f}×…"
         line += f" · {self.tempo:.1f}×" + (f" · {note}" if note else "") + ("" if self.enabled else f" · {self.off_note}")
         said = self.ticker_line(width - len(line) - 3) if self.cur is not None and words else ""
         if said:

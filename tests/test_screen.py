@@ -43,7 +43,7 @@ def test_rows_show_who_says_what_and_the_silent_teacher(session, engine, claude)
     turns = r.attach(session.path, follow=False)
     items = [(ti, s) for ti, t in enumerate(turns) for s in t["segments"]]
     before = rows(turns, items)
-    assert [(x["label"], x["text"]) for x in before[:3]] == [("Teacher", "…"), ("You", "run the tests"),
+    assert [(x["label"], x["text"]) for x in before[:3]] == [("Teacher", "not checked yet"), ("You", "run the tests"),
                                                              ("Reader", "All green.")]
     for t in turns:
         r.prepare(t)
@@ -82,16 +82,18 @@ def test_frame_lights_the_line_playing(session, engine, claude):
     assert len(frame) == 20 and frame[0] == "BANNER"
     assert all(cells(line) <= 80 for line in frame)
     assert "Reply number 29." in "\n".join(frame) and "Reply number 2." not in "\n".join(frame)
-    d.go(4)  # back to the fifth reply: it's lit and in view
+    d.go(4)  # back to the fifth reply: it's in view, and says it's being voiced
     frame = d.frame(80, 20)
-    lit = [line for line in frame if line.startswith("▶") or line.startswith("❚❚")]
+    lit = [line for line in frame if line.startswith("◌") and line[3:].startswith("voicing")]
     assert len(lit) == 1 and "Reply number 4" in lit[0] and lit[0].rstrip().endswith("…")
+    assert "VOICING · turn 5/30" in frame[-1]
+    assert d.settle()
     d.audio.load(d.items[4][1]["audio"]["key"] if d.items[4][1]["audio"].get("key") else r.voice(d.items[4][1])["key"],
                  play=False)
     d.audio.offset = d.audio.duration / 2  # halfway through: the row shows the words being said, not the start
     frame = d.frame(80, 20)
-    lit = next(line for line in frame if line.startswith("❚❚"))
-    assert lit[len("❚❚ ") + 7 + 10:].startswith("…") and "Words go on" in lit  # scrolled on with the voice
+    lit = next(line for line in frame if line.startswith("❚❚ paused"))  # the mark takes two columns
+    assert lit[3 + 9 + 10:].startswith("…") and "Words go on" in lit  # scrolled on with the voice
     assert "Reply number 4" not in lit and "│" not in frame[-1]  # the words are in the row, not in the bar
     d.status_on = True  # on a terminal: notes go to the note line
     d.say("a note")
@@ -149,4 +151,30 @@ def test_arrows_lines_up_down_sentences_left_right(session, engine):
     assert d.tempo == round(tempo + 0.1, 1)
     d.key("-")
     assert d.tempo == tempo
+    d.audio.close()
+
+
+def test_each_line_says_what_its_doing(session, engine, claude):
+    session.turn("first", "One.")
+    session.turn("second", "Two.")
+    r = reader(engine, teacher=True)
+    turns = r.attach(session.path, follow=False)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns)
+    assert [d.line_state(n) for n in range(4)] == ["none"] * 4
+    turns[1]["preparing"] = True
+    assert d.line_state(2) == d.line_state(3) == "preparing"
+    turns[1]["preparing"] = False
+    d.go(3)
+    assert d.line_state(3) in ("voicing", "preparing")
+    d.status_on = True
+    d.key("space")  # it can't play yet: it says why
+    assert "still being" in d.note
+    assert d.settle()
+    assert d.line_state(2) == "silent" and d.line_state(3) in ("ready", "playing")
+    d.audio.toggle()
+    assert d.line_state(3) == "paused"
+    d.go(len(d.items))
+    d.key("space")
+    assert "nothing is playing" in d.note
     d.audio.close()
