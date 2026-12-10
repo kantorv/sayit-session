@@ -103,3 +103,50 @@ def test_quoted_lines_are_not_your_words():
     said = ">> (b) event labels on the Map's edges\n> second quoted line\n\nLet's try this one."
     assert ear.your_words(said) == "I quoted a few lines.\n\nLet's try this one."
     assert ear.your_words("a > b is true") == "a > b is true"  # a > inside a line isn't a quote
+
+
+def test_arrows_lines_up_down_sentences_left_right(session, engine):
+    session.turn("one", "First line.")
+    session.turn("two", "Alpha is first. Beta comes second! Gamma is third? Delta ends it.")
+    session.turn("three", "Last line.")
+    r = reader(engine)
+    turns = r.attach(session.path, follow=False)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns, start=1)
+    assert d.settle() and d.cur == 1
+    d.audio.toggle()  # paused: positions stay where they're put
+    d.audio.duration = 8.0  # a recording of 8 s
+    starts = d.sentence_starts()  # "For the ear:" (the fake rewrite's, a colon ends it) and the four sentences
+    assert len(starts) == 5 and starts[0] == 0.0 and all(a < b for a, b in zip(starts, starts[1:]))
+    d.key("right")
+    assert d.audio.position() == starts[1]
+    d.key("right")
+    d.key("right")
+    d.key("right")
+    assert d.audio.position() == starts[4]
+    d.audio.offset = starts[4] + 1.2
+    d.key("left")  # well into it: back to its start
+    assert d.audio.position() == starts[4]
+    d.key("left")  # just begun: the one before
+    assert d.audio.position() == starts[3]
+    d.key("right")
+    d.key("right")  # past the last sentence: on to the next line
+    assert d.settle() and d.cur == 2
+    d.key("up")
+    assert d.settle() and d.cur == 1
+    d.audio.toggle()
+    d.audio.duration = 8.0
+    d.audio.offset = 0.0
+    d.key("left")  # the first sentence: the line before
+    assert d.settle() and d.cur == 0
+    d.key("down")
+    d.key("down")
+    assert d.cur == 2
+    d.key("up")
+    assert d.cur == 1
+    tempo = d.tempo
+    d.key("+")
+    assert d.tempo == round(tempo + 0.1, 1)
+    d.key("-")
+    assert d.tempo == tempo
+    d.audio.close()
