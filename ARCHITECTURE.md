@@ -80,8 +80,12 @@ Claude Code writes ~/.claude/projects/<folder>/<session>.jsonl
    (a Teacher with nothing to say) is skipped. Another speed is voiced again (`Reader.voice(seg, speed=…)`) and the
    deck carries on from the same point of the text.
 
-**History.** At attach, the session's earlier replies become turns but aren't prepared: a turn is prepared (models)
-and voiced only when the deck reaches it, or the prefetcher does (two lines ahead of the one playing). Starting at the
+**History.** At attach, the session's earlier replies become turns. What was prepared for them before is restored
+from `sessions/<id>.jsonl` (`Reader.restore`, in order, so the Teacher's memory of your mistakes is rebuilt), where
+the settings still match (the rewrite's model and verbosity, the Teacher's model); a line whose recording is in the
+cache is marked voiced. The rest is prepared (models) and voiced only when the deck reaches it, or the prefetcher
+does (two lines ahead of the one playing): `_prepare` asks only for what's missing (a rewrite at a new verbosity, a
+Teacher switched on later). Starting at the
 end, the prefetcher starts past the history, so nothing is asked until you go back.
 
 ## 4. The modules
@@ -113,10 +117,11 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `cache/audio/<key>.wav` | every recording, by (voice, speed, text) |
 | `cache/rewrites/<key>.txt` | the rewrites for the ear |
 | `cache/teacher/<key>.json` | the Teacher's verdicts (before `settle`) |
+| `sessions/<session id>.jsonl` | what was done for each turn of a session: its rewrite (with the model and verbosity) and the Teacher's verdict (with its model); a line per prepared turn, the last one wins (`core.SessionStore`) |
 | `logs/kokoro.log` | the service's output |
 
 Nothing is ever deleted yet (KANBAN: a wipe command). The turns themselves aren't stored: the transcript is the
-record, read again at each attach.
+record, read again at each attach; `sessions/` keeps only what preparing them found.
 
 ## 6. The screen
 

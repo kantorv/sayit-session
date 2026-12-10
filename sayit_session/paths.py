@@ -40,6 +40,13 @@ def cache_dir(kind: str) -> Path:
     return p
 
 
+def sessions_dir() -> Path:
+    """What sayit-session has done for each session (the Teacher's verdicts, the rewrites): <id>.jsonl."""
+    p = data_home() / "sessions"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def models_dir() -> Path:
     return data_home() / "models" / "kokoro"
 

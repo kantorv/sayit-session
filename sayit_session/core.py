@@ -16,10 +16,16 @@ first, so it plays sooner); a turn from the history is prepared and voiced when 
 
 Segment audio: {"status": none · queued · voicing · ready · failed · silent, "key", "duration_s", "speed",
 "parts", "count", "error"}; the recordings are <cache>/audio/<key>.wav.
+
+What a turn's preparing found is kept per session (`SessionStore`, <data>/sessions/<id>.jsonl): the rewrite (with
+the model and verbosity it was made with) and the Teacher's verdict (with its model). Attaching again restores them,
+in order (so the Teacher's memory of your mistakes is rebuilt too), without asking a model; a line whose recording
+is in the cache shows as voiced.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import queue
 import re
 import threading
@@ -60,6 +66,33 @@ def audio_key(text: str, spec: tts.Spec) -> str:
     return hashlib.sha256(f"kokoro\0{spec.voice}\0{spec.speed:g}\0{text}".encode()).hexdigest()[:20]
 
 
+class SessionStore:
+    """One session's prepared turns, one JSON line each ({"turn", "rewrite"?, "verdict"?, "teacher_model"?}); the
+    last line for a turn wins."""
+
+    def __init__(self, session: str):
+        self.path = paths.sessions_dir() / f"{session}.jsonl"
+        self.lock = threading.Lock()
+
+    def load(self) -> dict[str, dict]:
+        kept: dict[str, dict] = {}
+        try:
+            lines = self.path.read_text().splitlines()
+        except OSError:
+            return kept
+        for line in lines:
+            try:
+                rec = json.loads(line)
+                kept[rec["turn"]] = rec
+            except (ValueError, KeyError, TypeError):
+                continue  # a line cut short by a crash
+        return kept
+
+    def save(self, turn: str, record: dict):
+        with self.lock, self.path.open("a") as f:
+            f.write(json.dumps({"turn": turn, **record}, ensure_ascii=False) + "\n")
+
+
 class Reader:
     def __init__(self, values: dict, engine, publish: Callable[[dict], object] = lambda e: None,
                  rewrite: Callable[..., str] = ear.rewrite, check: Callable[..., dict] = teacher.check):
@@ -71,6 +104,7 @@ class Reader:
         self.turns: list[dict] = []
         self.session: dict | None = None
         self.source: transcript.Transcript | None = None
+        self.store: SessionStore | None = None
         self.seen: list[str] = []      # the mistake types made in this session (the Teacher's repeats)
         self.since_upgrade = 99        # messages since the Teacher last offered an upgrade
         self.key_locks: dict[str, threading.Lock] = {}
@@ -91,10 +125,14 @@ class Reader:
         self.detach()
         src = transcript.Transcript(path)
         info = transcript.session_info(src.path)
+        store = SessionStore(src.session)
+        kept = store.load()
         with self.lock:
-            self.session, self.source = info, src
+            self.session, self.source, self.store = info, src, store
             self.seen, self.since_upgrade = [], 99
             self.turns = [self.make_turn(r) for r in src.history()]
+            for turn in self.turns:  # in order: the Teacher's memory of your mistakes is rebuilt as it was
+                self.restore(turn, kept.get(turn["id"]))
         if follow:
             src.start(self.on_record, lambda e: self.publish({"type": "error", "message": e}))
         return list(self.turns)
@@ -135,6 +173,48 @@ class Reader:
         self.submit(turn)
         self.publish({"type": "turn", "turn": turn})
 
+    # what was done before (SessionStore)
+    def restore(self, turn: dict, rec: dict | None):
+        """A turn as it was prepared before, where the settings still match; its lines already voiced, as voiced."""
+        segs = {s["speaker"]: s for s in turn["segments"]}
+        read = self.values["read"]
+        rw = (rec or {}).get("rewrite")
+        if rw and rw.get("model") == read["model"] and rw.get("verbosity") == read["verbosity"]:
+            segs["reader"]["text"], segs["reader"]["rewritten"] = rw["text"], True
+        v = (rec or {}).get("verdict")
+        if "teacher" in segs and v and rec.get("teacher_model") == self.values["teacher"]["model"]:
+            self.apply(turn, segs, v)
+        turn["prepared"] = self.is_prepared(turn, segs)
+        for seg in turn["segments"]:
+            if seg["audio"].get("status") == "silent" or not seg["text"].strip():
+                continue
+            if seg["speaker"] == "reader" and not seg.get("rewritten") and read["model"] != "none":
+                continue  # not the text it'll be said with
+            if seg["speaker"] in ("teacher", "corrected") and not turn["verdict"]:
+                continue
+            p = self.audio_path(key := audio_key(seg["text"], self.spec(seg["speaker"])))
+            if p.exists() and p.stat().st_size > 0:
+                seg["audio"] = {"status": "ready", "key": key, "speed": self.spec(seg["speaker"]).speed,
+                                "duration_s": tts.wav_length(p.read_bytes())}
+
+    def is_prepared(self, turn: dict, segs: dict) -> bool:
+        rewritten = segs["reader"].get("rewritten") or self.values["read"]["model"] == "none"
+        return bool(rewritten) and ("teacher" not in segs or turn["verdict"] is not None)
+
+    def remember(self, turn: dict, segs: dict):
+        if self.store is None or turn.get("session") != (self.session or {}).get("id"):
+            return
+        read = self.values["read"]
+        rec = {}
+        if segs["reader"].get("rewritten"):
+            rec["rewrite"] = {"model": read["model"], "verbosity": read["verbosity"], "text": segs["reader"]["text"]}
+        if turn["verdict"] is not None:
+            rec["verdict"] = {k: turn["verdict"][k] for k in ("level", "type", "teacher", "others", "corrected", "you",
+                                                              "strayed") if k in turn["verdict"]}
+            rec["teacher_model"] = self.values["teacher"]["model"]
+        if rec:
+            self.store.save(turn["id"], rec)
+
     # preparing: the Teacher's verdict and the rewrite, side by side
     def prepare(self, turn: dict):
         if turn["prepared"]:
@@ -152,20 +232,23 @@ class Reader:
             segs = {s["speaker"]: s for s in turn["segments"]}
             verdict: dict = {}
             t = None
-            if "teacher" in segs:
+            if "teacher" in segs and turn["verdict"] is None:  # not already restored
                 t = threading.Thread(target=lambda: verdict.update(self.judge(turn)), daemon=True)
                 t.start()
             reader = segs["reader"]
             read = self.values["read"]
-            try:
-                reader["text"] = self.rewrite(reader["written"], request=turn["said"], verbosity=read["verbosity"],
-                                              model=read["model"]) or reader["text"]
-            except ear.ModelError as e:
-                turn["warnings"].append(f"the reply is read as written: {e}")
+            if not reader.get("rewritten"):
+                try:
+                    reader["text"] = self.rewrite(reader["written"], request=turn["said"],
+                                                  verbosity=read["verbosity"], model=read["model"]) or reader["text"]
+                    reader["rewritten"] = read["model"] != "none"
+                except ear.ModelError as e:
+                    turn["warnings"].append(f"the reply is read as written: {e}")
             if t is not None:
                 t.join()
                 self.apply(turn, segs, verdict)
             turn["prepared"] = True
+            self.remember(turn, segs)
 
     def judge(self, turn: dict) -> dict:
         with self.lock:
