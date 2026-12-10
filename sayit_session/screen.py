@@ -78,10 +78,13 @@ def seg_text(turn: dict, seg: dict) -> tuple[str, str]:
 
 
 def rows(turns: list[dict], items: list[tuple[int, dict]]) -> list[dict]:
-    """Every row of the transcript: {"item": the playlist index or None, "time", "label", "text", "style"}."""
+    """Every row of the transcript: {"item": the playlist index or None, "time", "label", "text", "style"}; a row
+    with style "divider" between two turns."""
     index = {id(seg): k for k, (_, seg) in enumerate(items)}
     out = []
-    for turn in turns:
+    for n, turn in enumerate(turns):
+        if n:
+            out.append({"item": None, "time": "", "label": "", "text": "", "style": "divider"})
         first = True
 
         def add(item, label, text, style):
@@ -145,6 +148,9 @@ class TranscriptDeck(Deck):
         start = window(len(all_rows), body_height, focus)
         body = []
         for k, r in enumerate(all_rows[start:start + body_height], start):
+            if r["style"] == "divider":
+                body.append(self.paint("─" * (width - 1), "dim"))
+                continue
             active = focus is not None and k == focus
             state = self.line_state(r["item"]) if r["item"] is not None else "none"
             mark = pad(self.STATES[state][0] if r["item"] is not None else "", 2)
