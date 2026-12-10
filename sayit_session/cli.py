@@ -28,7 +28,8 @@ from .screen import TranscriptDeck
 COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 STYLE = {"bold": "1", "dim": "2", "warn": "33", "coach": "36", "you": "32", "lead": "35", "on": "1;32",
          "active": "7"}
-KEYS_HELP = ("space pause · ← → line · n p turn · Home End · j l 10 s · ↑ ↓ speed · r again · y your message · "
+KEYS_HELP = ("space pause · ↑ ↓ line · ← → sentence · n p turn · Home End · j l 10 s · + − speed · r again · "
+             "y your message · "
              "s it slower · t the Teacher · w words · u you on/off · e teacher on/off · c another session · q quit")
 
 
@@ -201,7 +202,7 @@ class View:
         else:
             d = self.deck = Deck(self.reader, show_turn, paint, live=True, audio=audio)
         d.tempo = speed
-        d.hint = "space ⏯ ←→ line n/p turn ↑↓ speed y s t · u you · e teacher · c session · ? keys · q quit"
+        d.hint = "space ⏯ ↑↓ line ←→ sentence +− speed y s t · u you · e teacher · c session · ? keys · q quit"
         start = None
         if last and turns:
             start = next(k for k, (ti, _) in enumerate([(ti, s) for ti, t in enumerate(turns) for s in t["segments"]])
@@ -209,7 +210,7 @@ class View:
         d.load_turns(turns, start)
         if start is None:
             d.wanted = len(d.items)  # nothing from the history is prepared until you go back to it
-            d.say(f"{len(turns)} replies so far (← or Home goes back to them); new ones play as they finish"
+            d.say(f"{len(turns)} replies so far (↑ or Home goes back to them); new ones play as they finish"
                   if turns else "no replies yet: they play as they finish")
         d.run(self.events, self.on_event, self.on_key)
 

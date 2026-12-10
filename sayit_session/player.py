@@ -1,7 +1,8 @@
 """The terminal player: a session's lines as a playlist (copied from Sayit's player, its backend now in-process).
 
-    space / k   pause, resume                 ← →        previous / next line
-    ↑ ↓  + −    faster / slower (0.1×)        n p        next / previous turn
+    space / k   pause, resume                 ↑ ↓        previous / next line
+    ← →         previous / next sentence      n p        next / previous turn
+    + −         faster / slower (0.1×)
     j l         10 s back / forward           PgUp PgDn  this line from its start / skip the rest of it
     r 0         this line from the start      Home End   the start / the end (wait for new turns)
     y           your message again            s          your message slower
@@ -354,7 +355,7 @@ class Deck:
         self.tempo = 1.0
         self.enabled = True           # this client holds the player
         self.off_note = "showing only"  # said in the bar while it doesn't
-        self.hint = "space ⏯ ←→ line n/p turn ↑↓ speed w words y s t q"  # the keys, in the bar when there's room
+        self.hint = "space ⏯ ↑↓ line ←→ sentence n/p turn +− speed w words y s t q"  # the keys, in the bar when there's room
         self.plays = 0
         self.shown: int | None = None
         self.extra: list[str] = []    # recordings to play before going on (y, s, t)
@@ -663,11 +664,15 @@ class Deck:
                 self.go(self.cur + 1)
             else:
                 a.toggle()
-        elif k == "left":
+        elif k == "up":
             self.go(max((self.cur if self.cur is not None else len(self.items)) - 1, 0))
-        elif k == "right":
+        elif k == "down":
             if self.cur is not None:
                 self.go(self.cur + 1)
+        elif k == "left":
+            self.sentence(-1)
+        elif k == "right":
+            self.sentence(+1)
         elif k == "p":
             self.go(self.turn_start(-1))
         elif k == "n":
@@ -680,9 +685,9 @@ class Deck:
             a.play(0.0)
         elif k == "pagedown" and self.cur is not None:
             self.go(self.cur + 1)
-        elif k in ("up", "+", "="):
+        elif k in ("+", "="):
             self.set_tempo(+0.1)
-        elif k in ("down", "-", "_"):
+        elif k in ("-", "_"):
             self.set_tempo(-0.1)
         elif k == "j":
             a.seek(-SKIP)
@@ -697,6 +702,45 @@ class Deck:
         elif k == "w":
             self.words_on = not self.words_on
             self.say("words lit as they're said" if self.words_on else "words not lit")
+
+    # by sentences
+    def sentence_starts(self) -> list[float]:
+        """When each sentence of the recording playing starts (seconds), from its words' times."""
+        a = self.audio
+        words = estimate(self.text_of(a.key), a.duration) if a.key and a.duration else []
+        starts = [w["start"] for i, w in enumerate(words)
+                  if i == 0 or words[i - 1]["word"].rstrip("\"')]»”’").endswith((".", "!", "?", ":"))]
+        return starts or [0.0]
+
+    def sentence(self, step: int):
+        """→ the next sentence (past the last one: on, as if the line had ended); ← the start of this sentence, or
+        the one before when it has only just begun (at the first: the line before)."""
+        a = self.audio
+        if self.cur is None:
+            if step < 0 and self.items:
+                self.go(len(self.items) - 1)
+            return
+        if a.path is None:  # still being voiced: by lines
+            return self.go(self.cur + 1) if step > 0 else self.go(max(self.cur - 1, 0))
+        pos, starts = a.position(), self.sentence_starts()
+        here = max((k for k, t in enumerate(starts) if t <= pos + 0.05), default=0)
+        if step > 0:
+            if here + 1 < len(starts):
+                return self.seek_to(starts[here + 1])
+            a.halt()
+            return self.after_current()
+        if pos - starts[here] > 1.0:
+            return self.seek_to(starts[here])
+        if here > 0:
+            return self.seek_to(starts[here - 1])
+        self.go(max(self.cur - 1, 0))
+
+    def seek_to(self, at: float):
+        a = self.audio
+        if a.paused:
+            a.offset = at
+        else:
+            a.play(at)
 
     # the words as they're said
     def text_of(self, key: str) -> str:

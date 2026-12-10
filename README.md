@@ -23,10 +23,11 @@ Nothing in the session or your project is touched: it only reads the transcript.
 | Key | Does |
 |---|---|
 | space | pause, resume |
-| ← → · n p | previous / next line · previous / next reply |
+| ↑ ↓ · n p | previous / next line · previous / next reply |
+| ← → | previous / next sentence (← goes to the start of this one, or the one before if it has only just begun) |
 | Home End | the first reply · the end (new replies play as they finish) |
 | j l · r | 10 s back / forward · this line again |
-| ↑ ↓ | faster / slower |
+| + − | faster / slower |
 | y s t | your message again · slower · the Teacher again |
 | u e | your messages on/off · the Teacher on/off (from the next reply) |
 | c | another session |
