@@ -1,5 +1,5 @@
 """The full-screen view: the banner on top, the transcript in the middle (one row per spoken line, the one playing
-lit), a note line and the player's bar at the bottom. Drawn on the terminal's alternate screen, only the rows that
+lit, its words lit as they're said), a note line and the player's bar at the bottom. Drawn on the terminal's alternate screen, only the rows that
 changed, about ten times a second.
 
 A transcript row is `time · who · text…`: the time on a reply's first row, who says it, the line cut to the width. A
@@ -139,9 +139,12 @@ class TranscriptDeck(Deck):
             active = focus is not None and k == focus
             mark = playing if active else " "
             head = f"{mark} {pad(r['time'], TIME_WIDTH - 2)}{pad(r['label'], LABEL_WIDTH)}"
-            text = cut(r["text"], max(4, width - cells(head) - 1))
+            room = max(4, width - cells(head) - 1)
+            text = cut(r["text"], room)
             if active:
-                body.append(self.paint(pad(head + text, width - 1), "active"))
+                said = self.ticker_line(room)  # the words being said, the current one lit, scrolling with the voice
+                body.append(self.paint(head, "active") + said if said else
+                            self.paint(pad(head + text, width - 1), "active"))
             else:
                 styled = self.paint(text, r["style"]) if r["style"] in ("dim", "warn") else text
                 body.append(self.paint(head, "dim") + styled)
@@ -150,7 +153,7 @@ class TranscriptDeck(Deck):
         body += [""] * (body_height - len(body))
         note = self.paint(cut(self.note, width - 3), self.note_style) if self.note and \
             time.monotonic() - self.note_at < 12 else ""
-        return top + body + ["  " + note, self.status_line(width - 1)]
+        return top + body + ["  " + note, self.status_line(width - 1, words=False)]
 
     def draw(self, note: str = ""):
         if not self.status_on:

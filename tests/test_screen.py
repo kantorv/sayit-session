@@ -86,6 +86,13 @@ def test_frame_lights_the_line_playing(session, engine, claude):
     frame = d.frame(80, 20)
     lit = [line for line in frame if line.startswith("▶") or line.startswith("❚❚")]
     assert len(lit) == 1 and "Reply number 4" in lit[0] and lit[0].rstrip().endswith("…")
+    d.audio.load(d.items[4][1]["audio"]["key"] if d.items[4][1]["audio"].get("key") else r.voice(d.items[4][1])["key"],
+                 play=False)
+    d.audio.offset = d.audio.duration / 2  # halfway through: the row shows the words being said, not the start
+    frame = d.frame(80, 20)
+    lit = next(line for line in frame if line.startswith("❚❚"))
+    assert lit[len("❚❚ ") + 7 + 10:].startswith("…") and "Words go on" in lit  # scrolled on with the voice
+    assert "Reply number 4" not in lit and "│" not in frame[-1]  # the words are in the row, not in the bar
     d.status_on = True  # on a terminal: notes go to the note line
     d.say("a note")
     assert d.frame(80, 20)[-2].strip() == "a note"

@@ -746,8 +746,9 @@ class Deck:
             sys.stdout.write("\r\033[K")
             self.status_len = 0
 
-    def status_line(self, width: int, note: str = "") -> str:
-        """The bar: what plays, where, the speed, and the words being said (or the keys, when nothing plays)."""
+    def status_line(self, width: int, note: str = "", words: bool = True) -> str:
+        """The bar: what plays, where, the speed, and the words being said (or the keys, when nothing plays or
+        `words` is False: the transcript view lights them in the line's own row)."""
         a = self.audio
         if self.cur is None:
             line = "■ the end · new turns play as they arrive" if self.at_end and self.live else "■"
@@ -759,9 +760,9 @@ class Deck:
         if not note and self.job:
             note = "voicing…" if self.job["kind"] == "load" else f"voicing at {self.job['tempo']:.1f}×…"
         line += f" · {self.tempo:.1f}×" + (f" · {note}" if note else "") + ("" if self.enabled else f" · {self.off_note}")
-        words = self.ticker_line(width - len(line) - 3) if self.cur is not None else ""
-        if words:
-            return self.paint(line, "dim") + self.paint(" │ ", "dim") + words
+        said = self.ticker_line(width - len(line) - 3) if self.cur is not None and words else ""
+        if said:
+            return self.paint(line, "dim") + self.paint(" │ ", "dim") + said
         line += "   " + self.hint
         return self.paint(line[:width], "dim")
 
