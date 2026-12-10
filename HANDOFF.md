@@ -9,9 +9,10 @@ HANDOFF.md and continue."
 Nothing is half-done. sayit-session 0.1.0 was built in one day (2026-12-10) from the user's request, then improved on
 the user's feedback while they ran it on a real session (the jira-sdlc one): the Teacher's one point (SES-2), the
 transcript view (SES-3), the words in the active row (SES-4), the keys by line and sentence (SES-5), each line's
-state (SES-6). All on `development`, 40 tests passing. `main` has only the first commit: no release yet.
+state (SES-6), your original message first: You, Teacher, Corrected, Reader (SES-17). All on `development`, 42
+tests passing. `main` has only the first commit: no release yet.
 
-**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-6, and to say
+**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-6 and SES-17, and to say
 whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
 `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
 

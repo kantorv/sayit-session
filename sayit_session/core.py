@@ -3,7 +3,10 @@
 A turn is one reply and the message it answers:
 
     {"id", "time", "said", "session", "warnings": [...], "verdict": the Teacher's or None,
-     "segments": [teacher?, you?, reader]}
+     "segments": [you?, teacher?, corrected?, reader]}
+
+You is your message as you wrote it; Corrected (when both You and the Teacher are on) the Teacher's corrected version,
+in your voice, silent when there was nothing to correct.
 
 and a segment {"id", "speaker", "kind" (coach · you · lead), "label", "text", "audio"}. The segments a turn has are
 fixed when it's made (the switches then); their text is filled when the turn is *prepared*: the Teacher's verdict and
@@ -29,8 +32,9 @@ from . import ear, paths, teacher, transcript, tts
 PARTS_FROM = 160   # characters: a longer line is voiced in parts, so its first sentence can play sooner
 PART_SIZE = 300    # characters per part after the first
 PART_PAUSE = 0.25  # seconds between parts in the joined recording
-LABELS = {"teacher": "Teacher", "you": "You", "reader": "Reader"}
-KINDS = {"teacher": "coach", "you": "you", "reader": "lead"}
+LABELS = {"you": "You", "teacher": "Teacher", "corrected": "Corrected", "reader": "Reader"}
+KINDS = {"you": "you", "teacher": "coach", "corrected": "you", "reader": "lead"}
+VOICE = {"corrected": "you"}  # whose voice a line is said in, when not its own
 
 
 def parts_of(text: str) -> list[str]:
@@ -76,7 +80,7 @@ class Reader:
 
     # voices
     def spec(self, speaker: str) -> tts.Spec:
-        return tts.parse_spec(self.values["voices"][speaker])
+        return tts.parse_spec(self.values["voices"][VOICE.get(speaker, speaker)])
 
     def audio_path(self, key: str) -> Path:
         return self.audio_dir / f"{key}.wav"
@@ -102,7 +106,8 @@ class Reader:
 
     def make_turn(self, rec: dict) -> dict:
         said = rec.get("said") or ""
-        who = (["teacher"] if self.teacher_on and said else []) + (["you"] if self.you_on and said else []) + \
+        you, teach = self.you_on and bool(said), self.teacher_on and bool(said)
+        who = (["you"] if you else []) + (["teacher"] if teach else []) + (["corrected"] if you and teach else []) + \
             ["reader"]
         segs = [{"id": f"{rec['id']}:{s}", "speaker": s, "kind": KINDS[s], "label": LABELS[s], "text": "",
                  "audio": {"status": "none"}} for s in who]
@@ -170,10 +175,12 @@ class Reader:
             return {"error": str(e)}
 
     def apply(self, turn: dict, segs: dict, verdict: dict):
-        coach = segs["teacher"]
+        coach, fixed = segs["teacher"], segs.get("corrected")
         if "error" in verdict:
             turn["warnings"].append(f"the Teacher couldn't judge this one: {verdict['error']}")
-            coach["audio"] = {"status": "silent"}
+            for seg in (coach, fixed):
+                if seg is not None:
+                    seg["audio"] = {"status": "silent"}
             return
         turn["verdict"] = verdict
         with self.lock:
@@ -185,10 +192,13 @@ class Reader:
             coach["tag"] = f"{verdict['level']} · {verdict['type']}" if verdict["type"] else str(verdict["level"])
         else:
             coach["audio"] = {"status": "silent"}
-        if "you" in segs:
-            segs["you"]["text"] = verdict["you"]
+        if fixed is not None:
+            if verdict["level"] > 0 and not verdict.get("strayed"):
+                fixed["text"] = verdict["you"]
+            else:
+                fixed["audio"] = {"status": "silent"}
             if verdict.get("strayed"):
-                turn["warnings"].append("the Teacher's corrected message strayed from yours: You says it as written")
+                turn["warnings"].append("the Teacher's corrected message strayed from yours: not said")
 
     # voicing
     def voice(self, seg: dict, speed: float | None = None) -> dict:

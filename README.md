@@ -28,18 +28,20 @@ Nothing in the session or your project is touched: it only reads the transcript.
 | Home End | the first reply · the end (new replies play as they finish) |
 | j l · r | 10 s back / forward · this line again |
 | + − | faster / slower |
-| y s t | your message again · slower · the Teacher again |
+| y s t | your message again (the corrected one, if any) · slower · the Teacher again |
 | u e | your messages on/off · the Teacher on/off (from the next reply) |
 | c | another session |
 | w ? q | words lit on/off · the keys · quit |
 
 ## A turn
 
-1. **Teacher** (`--teacher`, only when there's something worth saying): a short spoken correction, from the English
+1. **You** (`--you`): your message, as you wrote it.
+2. **Teacher** (`--teacher`, only when there's something worth saying): a short spoken correction, from the English
    trainer's rubric: a more natural phrasing (level 1), a mistake and why (2), a mini-lesson for a mistake that hides
    the meaning or one you've made before in this session (3).
-2. **You** (`--you`): your message; corrected when the Teacher is on.
-3. **Reader**: Claude's reply for the ear, at your verbosity (`-v 1` headline … `3` faithful … `5` taught).
+3. **Corrected** (with both): your message corrected, in your voice; silent ("✓ nothing to correct") when it was
+   fine.
+4. **Reader**: Claude's reply for the ear, at your verbosity (`-v 1` headline … `3` faithful … `5` taught).
 
 ## Needs
 

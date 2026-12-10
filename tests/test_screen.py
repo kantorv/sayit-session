@@ -43,16 +43,18 @@ def test_rows_show_who_says_what_and_the_silent_teacher(session, engine, claude)
     turns = r.attach(session.path, follow=False)
     items = [(ti, s) for ti, t in enumerate(turns) for s in t["segments"]]
     before = rows(turns, items)
-    assert [(x["label"], x["text"]) for x in before[:3]] == [("Teacher", "not checked yet"), ("You", "run the tests"),
-                                                             ("Reader", "All green.")]
+    assert [(x["label"], x["text"]) for x in before[:4]] == [
+        ("You", "run the tests"), ("Teacher", "not checked yet"), ("Corrected", "not checked yet"),
+        ("Reader", "All green.")]
     for t in turns:
         r.prepare(t)
     after = rows(turns, items)
     assert [(x["label"], x["text"]) for x in after] == [
-        ("Teacher", "✓ nothing to correct"), ("You", "run the tests"), ("Reader", "For the ear: All green."),
-        ("Teacher", "[2 · agreement] With I, we say have."), ("You", "I have a question"),
-        ("Reader", "For the ear: Ask away."), ("", "also fixed: x → y")]
-    assert [x["item"] for x in after] == [0, 1, 2, 3, 4, 5, None]
+        ("You", "run the tests"), ("Teacher", "✓ nothing to correct"), ("Corrected", "✓ nothing to correct"),
+        ("Reader", "For the ear: All green."),
+        ("You", "I has a question"), ("Teacher", "[2 · agreement] With I, we say have."),
+        ("Corrected", "I have a question"), ("Reader", "For the ear: Ask away."), ("", "also fixed: x → y")]
+    assert [x["item"] for x in after] == [0, 1, 2, 3, 4, 5, 6, 7, None]
     assert after[0]["time"] and not after[1]["time"]  # the time on a reply's first row only
 
 
@@ -178,3 +180,32 @@ def test_each_line_says_what_its_doing(session, engine, claude):
     d.key("space")
     assert "nothing is playing" in d.note
     d.audio.close()
+
+
+def test_y_plays_the_corrected_message_when_there_is_one(session, engine, claude):
+    claude.verdict("I has a question", level=2, type="agreement", teacher="We say have.", corrected="I have a question")
+    session.turn("I has a question", "Ask.")
+    session.turn("all good here", "Fine.")
+    r = reader(engine, teacher=True, you=True)
+    turns = r.attach(session.path, follow=False)
+    for t in turns:
+        r.prepare(t)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns, start=0)
+    assert d.your_line("you")["speaker"] == "corrected"
+    d.go(4)  # the second turn: nothing to correct, so y plays what you wrote
+    assert d.your_line("you")["speaker"] == "you"
+    d.audio.close()
+
+
+def test_a_corrected_message_that_strayed_is_shown_not_said(session, engine, claude):
+    claude.verdict("fix it please", level=1, type="register", teacher="Natives say…",
+                   corrected="Sure, I fixed the parser and pushed the branch to origin for review.")
+    session.turn("fix it please", "Done.")
+    r = reader(engine, teacher=True, you=True)
+    (turn,) = r.attach(session.path, follow=False)
+    r.prepare(turn)
+    fixed = turn["segments"][2]
+    assert fixed["audio"]["status"] == "silent"
+    texts = [x["text"] for x in rows([turn], [(0, s) for s in turn["segments"]])]
+    assert "– not used: it strayed from what you wrote" in texts
