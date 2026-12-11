@@ -328,3 +328,20 @@ def test_expanded_keeps_the_word_being_said_in_view(session, engine):
     assert "Sentence 10 " not in "\n".join(frame)  # the start scrolled away
     assert any(f"Sentence {i} " in line for line in frame for i in range(100, 120))  # where the voice is
     d.audio.close()
+
+
+def test_an_event_shows_as_a_system_row_and_isnt_said_or_judged(session, engine, claude):
+    session.turn('<task-notification><status>completed</status><summary>Agent "docs" completed</summary>'
+                 '</task-notification>', "The docs agent is done.")
+    r = reader(engine, you=True, teacher=True)
+    (turn,) = r.attach(session.path, follow=False)
+    assert speakers_of(turn) == ["reader"]  # no You, no Teacher, no Corrected
+    r.prepare(turn)
+    assert claude.calls(teacher=True) == []
+    shown = rows([turn], [(0, s) for s in turn["segments"]])
+    assert [(x["label"], x["text"]) for x in shown] == [("system", "A background agent finished: docs."),
+                                                         ("Reader", "For the ear: The docs agent is done.")]
+
+
+def speakers_of(turn):
+    return [s["speaker"] for s in turn["segments"]]

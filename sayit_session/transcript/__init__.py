@@ -3,8 +3,9 @@
 The transcript format is undocumented and changes between Claude Code versions; that knowledge stays in
 last_message.py, reached only from here. A turn record is:
 
-    {"id": the reply's transcript entry, "text": the reply as written, "said": your own words (cleaned),
-     "time": ISO time, "session": session id}
+    {"id": the reply's transcript entry, "text": the reply as written, "said": your own words (cleaned; "" when
+     what started the turn wasn't you), "event": what the system said instead (a background agent finishing, a
+     subagent reporting back, the session going on by itself) or "", "time": ISO time, "session": session id}
 """
 from __future__ import annotations
 
@@ -69,9 +70,15 @@ def find_transcript(session: str) -> Path:
 
 
 def record(rec: dict, session: str) -> dict:
-    said = last_message.clean_prompt(rec.get("prompt") or "") or ""
-    return {"id": rec.get("id") or "", "text": rec.get("text") or "", "said": said, "time": rec.get("time") or "",
-            "session": session}
+    prompt, origin = rec.get("prompt") or "", rec.get("prompt_origin") or "human"
+    if origin == "human":
+        said, event = last_message.clean_prompt(prompt) or "", ""
+    else:  # Claude Code writes events as user entries: they're not your words
+        said = ""
+        got = last_message.event_text(origin, prompt)
+        event = got[0].split("\n\n")[0] if got else f"The system: {origin}."
+    return {"id": rec.get("id") or "", "text": rec.get("text") or "", "said": said, "event": event,
+            "time": rec.get("time") or "", "session": session}
 
 
 class Transcript:
