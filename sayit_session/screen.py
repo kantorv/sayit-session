@@ -128,6 +128,20 @@ def wrap_words(paragraphs: list[list[str]], width: int) -> list[list[int]]:
     return lines or [[]]
 
 
+def shown_index(shown: str, said: str, n: int) -> int:
+    """The word said n-th, as an index into the row as shown: a row shows more than it says (the Teacher's tag
+    "[2 · tense]" before its words, [quote] and [code] where your message had them). -1 if they can't be matched."""
+    if n < 0:
+        return -1
+    row, words = shown.split(), said.split()
+    kept = [j for j, w in enumerate(row) if w not in ("[quote]", "[code]")]
+    plain = [row[j] for j in kept]
+    for start in range(len(plain) - len(words) + 1):  # where the words said begin (after a tag)
+        if plain[start:start + len(words)] == words:
+            return kept[start + n] if n < len(words) else -1
+    return -1
+
+
 def window(total: int, height: int, focus: int | None) -> int:
     """The first row to show: the focused row in view (a third from the top), else the end."""
     if total <= height:
@@ -224,17 +238,19 @@ class TranscriptDeck(Deck):
         """The index, in the row's text, of the word being said (-1 when it can't be told)."""
         a = self.audio
         seg = r.get("seg")
-        if seg is None or not a.key or not a.duration or not self.words_on or r["text"] != seg["text"]:
-            return -1  # a row shown otherwise than said ([quote], [code]): its words can't be matched
+        if seg is None or not a.key or not a.duration or not self.words_on:
+            return -1
         text = self.text_of(a.key)
         here = word_at(estimate(text, a.duration), a.position())
-        if text == seg["text"]:
-            return here
-        parts = (seg.get("audio") or {}).get("parts") or []
-        for n, part in enumerate(parts):  # a long new line, played in parts
-            if part.get("key") == a.key:
-                return sum(len(p.get("text", "").split()) for p in parts[:n]) + here
-        return -1
+        if text != seg["text"]:
+            parts = (seg.get("audio") or {}).get("parts") or []
+            for n, part in enumerate(parts):  # a long new line, played in parts
+                if part.get("key") == a.key:
+                    here += sum(len(p.get("text", "").split()) for p in parts[:n])
+                    break
+            else:
+                return -1
+        return shown_index(r["text"], seg["text"], here)
 
     def key(self, k: str):
         if k == "x":

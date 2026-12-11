@@ -150,7 +150,8 @@ sits a third from the top (`window`); with nothing playing it shows the end. Wid
 words running in the row, `Deck.ticker_line`); expanded, each line's whole text wrapped at words under its role
 (`wrap_words`, paragraphs kept, `row_lines`), the line playing with its words lit in place (`current_word`: the
 recording's estimated word times, offset by the earlier parts when a long line plays in parts) and the list scrolled
-to keep the word being said in view. A row shown otherwise than said (`[quote]`, `[code]`) isn't lit word by word.
+to keep the word being said in view. A row shows more than it says (the Teacher's tag, `[quote]`, `[code]`): the word said is matched into the row past
+them (`shown_index`).
 
 ## 7. Keys
 

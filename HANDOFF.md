@@ -13,11 +13,12 @@ state (SES-6), your original message first: You, Teacher, Corrected, Reader, all
 as an icon (SES-18), a dim line between replies (SES-19), and on 2026-12-11 [quote] and [code] placeholders instead of
 "I quoted a few lines" (SES-20), and a fix: ↑ bounced back onto a line when the one above had nothing to say
 (SES-21), and a restart now keeps what was done per session: verdicts, rewrites, voiced lines (SES-22), an expanded view on x (SES-23), and a fix: system events (a background agent finishing) were taken as your
-messages (SES-24). All on `development`, 56 tests passing. `main` has only
+messages (SES-24); in the expanded view Teacher and You rows didn't light the word being said (SES-25). All on
+`development`, 58 tests passing. `main` has only
 the first commit: no release yet.
 
 **Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-18 to
-SES-24, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
+SES-25, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
 `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
 
 ## How we work (agreed with the user)
