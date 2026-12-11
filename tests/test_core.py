@@ -206,8 +206,8 @@ def test_other_settings_ask_again_only_for_what_they_change(session, engine, cla
     (turn,) = other.attach(session.path, follow=False)
     assert turn["verdict"] is not None and not turn["prepared"]  # the verdict holds; the rewrite was at verbosity 3
     other.prepare(turn)
-    calls = claude.calls()
-    assert [c["teacher"] for c in calls] == [True, False, False]  # one Teacher, then a rewrite at each verbosity
+    calls = claude.calls()  # the Teacher and the first rewrite run side by side: their order varies
+    assert sorted(c["teacher"] for c in calls) == [False, False, True]  # one Teacher, a rewrite at each verbosity
     assert "Verbosity: 1" in calls[-1]["input"]
 
 

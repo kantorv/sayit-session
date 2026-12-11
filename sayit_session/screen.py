@@ -94,6 +94,8 @@ def rows(turns: list[dict], items: list[tuple[int, dict]]) -> list[dict]:
                         "text": text, "style": style, "seg": seg})
             first = False
         speakers = {s["speaker"] for s in turn["segments"]}
+        if turn.get("event"):
+            add(None, "system", turn["event"], "dim")  # what started the turn wasn't you: shown, not said
         if turn["said"] and "you" not in speakers:
             add(None, "you wrote", turn["said"], "dim")  # your message, not said (You is off)
         for seg in turn["segments"]:

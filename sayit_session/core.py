@@ -156,7 +156,8 @@ class Reader:
             if seg["speaker"] == "you":  # shown with [quote] and [code]; said without them
                 seg["shown"] = ear.your_words(said)
                 seg["text"] = ear.spoken(seg["shown"])
-        return {"id": rec["id"], "time": rec.get("time") or "", "said": said, "session": rec.get("session") or "",
+        return {"id": rec["id"], "time": rec.get("time") or "", "said": said, "event": rec.get("event") or "",
+                "session": rec.get("session") or "",
                 "segments": segs, "warnings": [], "verdict": None, "prepared": False, "lock": threading.Lock()}
 
     def on_record(self, rec: dict):
@@ -239,8 +240,9 @@ class Reader:
             read = self.values["read"]
             if not reader.get("rewritten"):
                 try:
-                    reader["text"] = self.rewrite(reader["written"], request=turn["said"],
-                                                  verbosity=read["verbosity"], model=read["model"]) or reader["text"]
+                    asked = turn["said"] or turn.get("event", "")  # what the reply answers: you, or an event
+                    reader["text"] = self.rewrite(reader["written"], request=asked, verbosity=read["verbosity"],
+                                                  model=read["model"]) or reader["text"]
                     reader["rewritten"] = read["model"] != "none"
                 except ear.ModelError as e:
                     turn["warnings"].append(f"the reply is read as written: {e}")

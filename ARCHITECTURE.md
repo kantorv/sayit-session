@@ -58,7 +58,10 @@ Claude Code writes ~/.claude/projects/<folder>/<session>.jsonl
 
 1. **The record.** `transcript/last_message.py` (copied from Sayit, the only code that knows the format) yields a
    record when a turn ends (`stop_reason: end_turn`, then `turn_duration` or 1.5 s of quiet). `said` is your message
-   cleaned (`clean_prompt`: no slash-command noise).
+   cleaned (`clean_prompt`: no slash-command noise). Claude Code writes events as user entries too (a background
+   agent finishing, a subagent reporting back, the session going on by itself): `origin_of` tells them apart, and
+   such a turn has `said` "" and `event` (`event_text`, its first paragraph), shown as a dim "system" row, not
+   said, not judged.
 2. **The turn.** `make_turn` fixes which lines it has from the switches at that moment (`u`, `e` act from the next
    turn): You with `u`, the Teacher with `e`, Corrected with both, the Reader always. Until prepared, the Reader's
    text is the reply cleaned (`ear.speakable`); You's is your words from the start; Corrected's is empty.
