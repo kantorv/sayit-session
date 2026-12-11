@@ -143,11 +143,17 @@ record, read again at each attach; `sessions/` keeps only what preparing them fo
 the turn's `preparing` flag, the segment's audio status, or a deck job for it. The list scrolls so the line in focus
 sits a third from the top (`window`); with nothing playing it shows the end. Wide characters count two columns.
 
+**Two views** (`x`, `TranscriptDeck.expanded`): collapsed, a row per line cut with … (the line playing shows its
+words running in the row, `Deck.ticker_line`); expanded, each line's whole text wrapped at words under its role
+(`wrap_words`, paragraphs kept, `row_lines`), the line playing with its words lit in place (`current_word`: the
+recording's estimated word times, offset by the earlier parts when a long line plays in parts) and the list scrolled
+to keep the word being said in view. A row shown otherwise than said (`[quote]`, `[code]`) isn't lit word by word.
+
 ## 7. Keys
 
 Handled in `Deck.key` (playing) and `View.on_key` (the switches, which sees each key first): space pause/resume (or
 why it can't) · ↑ ↓ lines · ← → sentences (`Deck.sentence`, times from `estimate`; a colon ends a sentence too) · n p
-turns · Home End · j l 10 s · + − speed · r again · y s your message, the corrected one when there's one (slower) · t the Teacher · w words · u e the
+turns · Home End · j l 10 s · + − speed · r again · x expand/collapse · y s your message, the corrected one when there's one (slower) · t the Teacher · w words · u e the
 switches · c another session · ? keys · q quit.
 
 ## 8. Settings and folders

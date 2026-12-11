@@ -4,7 +4,7 @@ import time
 
 from sayit_session import ear, settings as sm
 from sayit_session.core import Reader
-from sayit_session.screen import TranscriptDeck, cells, cut, rows, window
+from sayit_session.screen import TranscriptDeck, cells, cut, rows, window, wrap_words
 
 
 class NoKeys:
@@ -277,4 +277,54 @@ def test_up_over_a_line_found_silent_only_when_prepared(session, engine, claude)
     assert d.settle() and d.cur == 3
     d.key("up")  # its Teacher, silent once prepared: on, back, to the first Reader
     assert d.settle() and d.cur == 1
+    d.audio.close()
+
+
+def test_wrap_words():
+    assert wrap_words([["one", "two", "three"], ["four"]], 9) == [[0, 1], [2], [3]]  # a paragraph starts a line
+    assert wrap_words([["a", "verylongwordindeed", "b"]], 5) == [[0], [1], [2]]
+    assert wrap_words([], 10) == [[]]
+
+
+def test_x_expands_each_line_to_its_whole_text(session, engine):
+    long_reply = "Reply number one. " + "Words go on and on. " * 12 + "\n\nA second paragraph here."
+    session.turn("short", long_reply)
+    session.turn("again", "Short reply.")
+    r = reader(engine)
+    turns = r.attach(session.path, follow=False)
+    d = TranscriptDeck(r, plain, lambda: ["B"], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns)
+    collapsed = d.frame(80, 30)
+    assert sum("Words go on" in line for line in collapsed) == 1
+    d.status_on = True
+    d.key("x")
+    assert d.expanded and "expanded" in d.note
+    expanded = d.frame(80, 30)
+    text_lines = [line for line in expanded if "Words go on" in line or "paragraph" in line]
+    assert len(text_lines) >= 4 and all(cells(line) <= 80 for line in expanded)
+    assert not any(line.rstrip().endswith("…") for line in text_lines)  # broken at words, not cut
+    joined = " ".join(line[3 + 7 + 11:].strip() for line in text_lines)
+    assert "Words go on and on. " * 3 in joined + " " and "A second paragraph here." in joined
+    assert any(line.startswith(" " * 21 + "A second paragraph") for line in expanded)  # its own line, indented
+    assert "Short reply." in "\n".join(expanded)
+    d.key("x")
+    assert not d.expanded
+    d.audio.close()
+
+
+def test_expanded_keeps_the_word_being_said_in_view(session, engine):
+    long_reply = " ".join(f"Sentence {i} goes here." for i in range(120))
+    session.turn("short", long_reply)
+    r = reader(engine)
+    turns = r.attach(session.path, follow=False)
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.load_turns(turns, start=0)
+    assert d.settle()
+    d.expanded = True
+    d.audio.load(d.items[0][1]["audio"]["key"], play=False)
+    d.audio.duration = 100.0
+    d.audio.offset = 90.0  # near the end of a line much taller than the screen
+    frame = d.frame(80, 12)
+    assert "Sentence 10 " not in "\n".join(frame)  # the start scrolled away
+    assert any(f"Sentence {i} " in line for line in frame for i in range(100, 120))  # where the voice is
     d.audio.close()

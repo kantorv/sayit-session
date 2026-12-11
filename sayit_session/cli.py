@@ -30,7 +30,8 @@ STYLE = {"bold": "1", "dim": "2", "warn": "1;33", "coach": "1;36", "you": "32", 
          "active": "7"}
 KEYS_HELP = ("space pause · ↑ ↓ line · ← → sentence · n p turn · Home End · j l 10 s · + − speed · r again · "
              "y your message · "
-             "s it slower · t the Teacher · w words · u you on/off · e teacher on/off · c another session · q quit")
+             "s it slower · t the Teacher · w words · x expand/collapse · u you on/off · e teacher on/off · "
+             "c another session · q quit")
 
 
 def paint(text: str, style: str) -> str:
@@ -154,7 +155,8 @@ class View:
         how = "as written" if read["model"] == "none" else f"{read['model']} · verbosity {read['verbosity']}"
         on = {True: "● on ", False: "○ off"}
         you, teach = self.reader.you_on, self.reader.teacher_on
-        switches = f"[u] you {on[you]}   [e] teacher {on[teach]}   [c] session   [?] keys   [q] quit"
+        view = "collapse" if getattr(self.deck, "expanded", False) else "expand"
+        switches = f"[u] you {on[you]}   [e] teacher {on[teach]}   [x] {view}   [c] session   [?] keys   [q] quit"
         styled = switches.replace(f"you {on[you]}", paint(f"you {on[you]}", "on" if you else "dim")).replace(
             f"teacher {on[teach]}", paint(f"teacher {on[teach]}", "on" if teach else "dim"))
         return [paint("╭" + title + "─" * max(0, width - 2 - len(title)) + "╮", "dim"),
@@ -203,7 +205,7 @@ class View:
         else:
             d = self.deck = Deck(self.reader, show_turn, paint, live=True, audio=audio)
         d.tempo = speed
-        d.hint = "space ⏯ ↑↓ line ←→ sentence +− speed y s t · u you · e teacher · c session · ? keys · q quit"
+        d.hint = "space ⏯ ↑↓ line ←→ sentence +− speed y s t · x expand · u you · e teacher · c session · ? keys · q quit"
         start = None
         if last and turns:
             start = next(k for k, (ti, _) in enumerate([(ti, s) for ti, t in enumerate(turns) for s in t["segments"]])

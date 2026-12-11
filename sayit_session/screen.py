@@ -1,14 +1,14 @@
 """The full-screen view: the banner on top, the transcript in the middle (one row per spoken line, the one playing
 lit, its words lit as they're said, each row's state as an icon: Deck.STATES), a note line and the player's bar at
-the bottom. Drawn on the terminal's alternate screen, only the rows that
-changed, about ten times a second.
+the bottom. Collapsed (a row per line, cut with …) or expanded (x: each line's whole text, wrapped at words, its
+paragraphs kept). Drawn on the terminal's alternate screen, only the rows that changed, about ten times a second.
 
-A transcript row is `time · who · text…`: the time on a reply's first row, who says it, the line cut to the width. A
-Teacher with nothing to say has its row ("✓ nothing to correct"), so its silence is visible; a turn not prepared yet
-shows "…" for it.
+A transcript row is `time · who · text`: the time on a reply's first row, who says it, the text. A Teacher with
+nothing to say has its row ("✓ nothing to correct"), so its silence is visible; one not checked yet says so.
 """
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 import time
@@ -16,7 +16,7 @@ import unicodedata
 from datetime import datetime
 from typing import Callable
 
-from .player import Deck
+from .player import Deck, estimate, word_at
 
 LABEL_WIDTH = 11  # "Corrected" and a gap
 TIME_WIDTH = 8
@@ -88,23 +88,42 @@ def rows(turns: list[dict], items: list[tuple[int, dict]]) -> list[dict]:
             out.append({"item": None, "time": "", "label": "", "text": "", "style": "divider"})
         first = True
 
-        def add(item, label, text, style):
+        def add(item, label, text, style, seg=None):
             nonlocal first
             out.append({"item": item, "time": clock_of(turn["time"]) if first else "", "label": label,
-                        "text": text, "style": style})
+                        "text": text, "style": style, "seg": seg})
             first = False
         speakers = {s["speaker"] for s in turn["segments"]}
         if turn["said"] and "you" not in speakers:
             add(None, "you wrote", turn["said"], "dim")  # your message, not said (You is off)
         for seg in turn["segments"]:
             text, style = seg_text(turn, seg)
-            add(index.get(id(seg)), seg["label"], text, style)
+            add(index.get(id(seg)), seg["label"], text, style, seg)
         v = turn.get("verdict") or {}
         if v.get("others"):
             add(None, "", "also fixed: " + " · ".join(v["others"]), "dim")
         for w in turn["warnings"]:
             add(None, "", "! " + w, "warn")
     return out
+
+
+def wrap_words(paragraphs: list[list[str]], width: int) -> list[list[int]]:
+    """Paragraphs of words as lines of at most `width` columns, broken between words (a word wider than a line has
+    one to itself); each line as the indexes of its words, counted across the paragraphs."""
+    lines, n = [], 0
+    for words in paragraphs:
+        cur, used = [], 0
+        for w in words:
+            w_cells = cells(w)
+            if cur and used + 1 + w_cells > width:
+                lines.append(cur)
+                cur, used = [], 0
+            used = w_cells if not cur else used + 1 + w_cells
+            cur.append(n)
+            n += 1
+        if cur:
+            lines.append(cur)
+    return lines or [[]]
 
 
 def window(total: int, height: int, focus: int | None) -> int:
@@ -127,6 +146,7 @@ class TranscriptDeck(Deck):
         self.shown_lines: list[str] = []
         self.size = (0, 0)
         self.on_screen = False
+        self.expanded = False  # x: each line's whole text, wrapped at words
 
     # what the deck says
     def say(self, text: str, style: str = "dim"):
@@ -146,32 +166,79 @@ class TranscriptDeck(Deck):
         all_rows = rows(self.turns, self.items)
         focus = next((k for k, r in enumerate(all_rows) if r["item"] == self.cur), None) \
             if self.cur is not None else None
-        start = window(len(all_rows), body_height, focus)
-        body = []
-        for k, r in enumerate(all_rows[start:start + body_height], start):
+        lines: list[str] = []
+        focus_line = None
+        for k, r in enumerate(all_rows):
             if r["style"] == "divider":
-                body.append(self.paint("─" * (width - 1), "dim"))
+                lines.append(self.paint("─" * (width - 1), "dim"))
                 continue
-            active = focus is not None and k == focus
-            state = self.line_state(r["item"]) if r["item"] is not None else "none"
-            mark = pad(self.STATES[state][0] if r["item"] is not None else "", 2)
-            shown = self.paint(mark, STATE_STYLE.get(state, "dim"))
-            lead = pad(r["time"], TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
-            room = max(4, width - cells(mark) - 1 - cells(lead) - 1)
-            text = cut(r["text"], room)
-            if active:
-                said = self.ticker_line(room) if state in ("playing", "paused") else ""
-                body.append(shown + " " + self.paint(lead, "active") + (
-                    said or self.paint(pad(text, room), "active")))
-            else:
-                styled = self.paint(text, r["style"]) if r["style"] in ("dim", "warn") else text
-                body.append(shown + " " + self.paint(lead, "dim") + styled)
+            got, at = self.row_lines(r, width, k == focus)
+            if k == focus:
+                focus_line = len(lines) + at
+            lines += got
+        start = window(len(lines), body_height, focus_line)
+        body = lines[start:start + body_height]
         if not all_rows:
             body.append(self.paint("  no replies yet: they play as they finish", "dim"))
         body += [""] * (body_height - len(body))
         note = self.paint(cut(self.note, width - 3), self.note_style) if self.note and \
             time.monotonic() - self.note_at < 12 else ""
         return top + body + ["  " + note, self.status_line(width - 1, words=False)]
+
+    def row_lines(self, r: dict, width: int, active: bool) -> tuple[list[str], int]:
+        """A row's lines on screen (one when collapsed; its text wrapped at words when expanded), and which of them
+        to keep in view (the one with the word being said)."""
+        state = self.line_state(r["item"]) if r["item"] is not None else "none"
+        mark = pad(self.STATES[state][0] if r["item"] is not None else "", 2)
+        shown = self.paint(mark, STATE_STYLE.get(state, "dim"))
+        lead = pad(r["time"], TIME_WIDTH - 1) + pad(r["label"], LABEL_WIDTH)
+        head = shown + " " + self.paint(lead, "active" if active else "dim")
+        indent = " " * (cells(mark) + 1 + cells(lead))
+        room = max(4, width - cells(mark) - 1 - cells(lead) - 1)
+        playing = active and state in ("playing", "paused")
+        if not self.expanded:
+            text = cut(r["text"], room)
+            if active:
+                said = self.ticker_line(room) if playing else ""
+                return [head + (said or self.paint(pad(text, room), "active"))], 0
+            return [head + (self.paint(text, r["style"]) if r["style"] in ("dim", "warn") else text)], 0
+        paragraphs = [p.split() for p in re.split(r"\n\s*\n", r["text"]) if p.split()] or [[]]
+        words = [w for p in paragraphs for w in p]
+        current = self.current_word(r) if playing else -1
+        out, at = [], 0
+        for i, line in enumerate(wrap_words(paragraphs, room)):
+            if current in line:
+                at = i
+            if active and playing and self.words_on:
+                text = " ".join(self.style(words[j], "now" if j == current else "said" if j < current else "next")
+                                for j in line)
+            else:
+                text = cut(" ".join(words[j] for j in line), room)
+                text = self.paint(text, r["style"]) if r["style"] in ("dim", "warn") else text
+            out.append((head if i == 0 else indent) + text)
+        return out, at
+
+    def current_word(self, r: dict) -> int:
+        """The index, in the row's text, of the word being said (-1 when it can't be told)."""
+        a = self.audio
+        seg = r.get("seg")
+        if seg is None or not a.key or not a.duration or not self.words_on or r["text"] != seg["text"]:
+            return -1  # a row shown otherwise than said ([quote], [code]): its words can't be matched
+        text = self.text_of(a.key)
+        here = word_at(estimate(text, a.duration), a.position())
+        if text == seg["text"]:
+            return here
+        parts = (seg.get("audio") or {}).get("parts") or []
+        for n, part in enumerate(parts):  # a long new line, played in parts
+            if part.get("key") == a.key:
+                return sum(len(p.get("text", "").split()) for p in parts[:n]) + here
+        return -1
+
+    def key(self, k: str):
+        if k == "x":
+            self.expanded = not self.expanded
+            return self.say("expanded: each line's whole text" if self.expanded else "collapsed: a row per line")
+        super().key(k)
 
     def draw(self, note: str = ""):
         if not self.status_on:

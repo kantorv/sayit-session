@@ -31,7 +31,8 @@ Nothing in the session or your project is touched: it only reads the transcript.
 | y s t | your message again (the corrected one, if any) · slower · the Teacher again |
 | u e | your messages on/off · the Teacher on/off (from the next reply) |
 | c | another session |
-| w ? q | words lit on/off · the keys · quit |
+| x | expand / collapse: each line's whole text, wrapped at words, or a row per line |
+| w ? q | words lit on/off · the keys (again: the icons) · quit |
 
 ## A turn
 
