@@ -345,3 +345,35 @@ def test_an_event_shows_as_a_system_row_and_isnt_said_or_judged(session, engine,
 
 def speakers_of(turn):
     return [s["speaker"] for s in turn["segments"]]
+
+
+def test_shown_index_skips_what_isnt_said():
+    from sayit_session.screen import shown_index
+    assert shown_index("one two three", "one two three", 1) == 1
+    assert shown_index("[2 · tense] We say went.", "We say went.", 0) == 3  # after the Teacher's tag
+    assert shown_index("[quote] do it [quote] Yes, please.", "do it Yes, please.", 2) == 4  # past the placeholders
+    assert shown_index("something else", "not the same", 0) == -1
+
+
+def test_expanded_lights_the_word_in_teacher_and_you_rows(session, engine, claude):
+    """The user's bug (2026-12-11): in the expanded view only Reader and Corrected lit the word being said."""
+    claude.verdict("[quote]\n\nI has many question here", level=2, type="agreement", teacher="With I, we say have.",
+                   corrected="[quote]\n\nI have many questions here")
+    session.turn("> a quoted line\nI has many question here", "Ask.")
+    r = reader(engine, you=True, teacher=True)
+    turns = r.attach(session.path, follow=False)
+    r.prepare(turns[0])
+    lit = []
+    d = TranscriptDeck(r, plain, lambda: [], live=True, keys=NoKeys(), status=False)
+    d.style = lambda text, kind: f"<{text}>" if kind == "now" else text  # marks the lit word
+    d.load_turns(turns, start=0)
+    d.expanded = True
+    for n in range(2):  # You, then the Teacher
+        d.go(n)
+        assert d.settle()
+        d.audio.toggle()  # paused: the position stays
+        d.audio.duration, d.audio.offset = 10.0, 9.9  # near the end: the last word
+        lit.append([line for line in d.frame(100, 20) if "<" in line])
+    assert "<here>" in lit[0][0]  # You: "[quote]" shown, not said
+    assert "<have.>" in lit[1][0]  # the Teacher: its tag shown, not said
+    d.audio.close()
