@@ -1,25 +1,37 @@
 # Where the work stands, and what comes next
 
-Handoff written 2026-12-10, about 21:40. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
-`ARCHITECTURE.md` (how it's built), then this file. Backlog: `KANBAN.jsonl` (cards `SES-n`). To resume: "Read
-HANDOFF.md and continue."
+Handoff written 2026-12-11, about 02:40. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
+`ARCHITECTURE.md` (how it's built), `STORAGE-MODEL.md` (what's kept on disk), then this file. Backlog: `KANBAN.jsonl`
+(cards `SES-n`). To resume: "Read HANDOFF.md and continue."
 
 ## Where we stopped
 
-Nothing is half-done. sayit-session 0.1.0 was built in one day (2026-12-10) from the user's request, then improved on
-the user's feedback while they ran it on a real session (the jira-sdlc one): the Teacher's one point (SES-2), the
-transcript view (SES-3), the words in the active row (SES-4), the keys by line and sentence (SES-5), each line's
-state (SES-6), your original message first: You, Teacher, Corrected, Reader, all four spoken (SES-17), every state
-as an icon (SES-18), a dim line between replies (SES-19), and on 2026-12-11 [quote] and [code] placeholders instead of
-"I quoted a few lines" (SES-20), and a fix: ↑ bounced back onto a line when the one above had nothing to say
-(SES-21), and a restart now keeps what was done per session: verdicts, rewrites, voiced lines (SES-22), an expanded view on x (SES-23), and a fix: system events (a background agent finishing) were taken as your
-messages (SES-24); in the expanded view Teacher and You rows didn't light the word being said (SES-25). All on
-`development`, 58 tests passing. `main` has only
-the first commit: no release yet.
+Nothing is half-done. All on `development`, 58 tests passing; `main` has only the first commit (no release yet).
+sayit-session 0.1.0 was built on 2026-12-10 (SES-1), then shaped by the user's feedback while they ran it on a real
+session (the jira-sdlc one, `491c10ed`), each item a card, done:
 
-**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get SES-18 to
-SES-25, and to say whether space still does nothing on a PAUSED line (SES-7). Also offered, not answered: installing the command with
-`uv tool install --editable ~/projects/sayit/sayit-session` (SES-10).
+| Card | What |
+|---|---|
+| SES-2 | the Teacher talks about one mistake; the others are shown ("also fixed"), not said |
+| SES-3, SES-4 | the transcript view: a row per spoken line, the line playing lit, its words running in the row |
+| SES-5 | keys: ↑ ↓ lines, ← → sentences, + − speed |
+| SES-6, SES-18 | each line's state as an icon (● ○ ⋯ ◌ ▶ ❚❚ – ✗); the bar says it in words |
+| SES-17 | a turn is You (as written), Teacher, Corrected (in your voice), Reader, all spoken |
+| SES-19 | a dim line between replies |
+| SES-20 | `[quote]` and `[code]` placeholders, not spoken |
+| SES-21 | fix: ↑ bounced back when the line above had nothing to say |
+| SES-22 | a restart keeps what was done per session (`<data>/sessions/<id>.jsonl`) |
+| SES-23 | an expanded view on `x`: every line's whole text, wrapped at words (closes SES-14) |
+| SES-24 | fix: system events (a background agent's task-notification) were taken as your messages |
+| SES-25 | fix: expanded, Teacher and You rows didn't light the word being said |
+
+Also written: `STORAGE-MODEL.md` (2026-12-11, the user's ask): how data is stored, parts and speeds, what it costs,
+and the design of `storage` and `clean` (SES-15).
+
+**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get everything up to
+SES-25; to say whether space still does nothing on a PAUSED line (SES-7). Offered, not answered: installing the
+command with `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10); remembering the view as a setting
+(SES-26).
 
 ## How we work (agreed with the user)
 
@@ -36,8 +48,8 @@ SES-25, and to say whether space still does nothing on a PAUSED line (SES-7). Al
 
 The Teacher corrects, then You says the corrected message · one process, no HTTP API, `c` switches session · local git
 for now · its own `sayit-session setup` · one global settings file plus `--preset`. Later, from feedback: one row per
-spoken line, the line playing lit, its state as an icon, a dim line between replies; ↑ ↓ lines, ← → sentences, + −
-speed; a turn is You (as written), Teacher, Corrected (in your voice, only when there was a mistake), Reader, all
+spoken line, the line playing lit, its state as an icon, a dim line between replies, collapsed or expanded (x);
+↑ ↓ lines, ← → sentences, + − speed; system events shown, not said; a turn is You (as written), Teacher, Corrected (in your voice, only when there was a mistake), Reader, all
 spoken.
 
 ## What the screen looks like now
@@ -62,12 +74,12 @@ Icons: ● voiced ○ not yet ⋯ preparing ◌ voicing ▶ playing ❚❚ pause
 2. SES-10: install the command (if the user agrees), and how to update it.
 3. SES-8: say your message (and the Teacher) as soon as it's sent, not after the reply: the biggest gain for the
    Teacher, since replies can take minutes.
-4. SES-14 (the full text of the line in focus), SES-9 (follow a folder's new sessions).
+4. SES-9 (follow a folder's new sessions).
 5. SES-15: storage, designed in STORAGE-MODEL.md (2026-12-11): the per-session audio index first, then
    `sayit-session storage`, then `clean`, then the `[storage]` limits. The recordings grow by ~170 MB an hour of
    speech.
-6. Later: SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-12 (GPU), SES-11 (GitHub and PyPI, the
-   user's decision).
+6. Later: SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-26 (the view as a setting), SES-27
+   (system events spoken), SES-12 (GPU), SES-11 (GitHub and PyPI, the user's decision).
 
 ## Environment
 
