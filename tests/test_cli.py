@@ -116,3 +116,36 @@ def test_verbosity_flags_say_what_is_wrong(capsys):
     assert "-v takes N or ROLE=N, 0 to 3" in capsys.readouterr().err
     assert cli.main(["-v", "teacher=9"]) == 2
     assert "verbosity.teacher goes from 0 to 3" in capsys.readouterr().err
+
+
+def test_dot_is_the_newest_session_started_in_this_folder(projects, session):
+    """sayit-session . (the user, 2026-12-14): this folder's newest session, no list, without looking at any other
+    folder's."""
+    older = Transcript(projects / "-home-me-project" / "0dd00000-0000-4000-8000-000000000003.jsonl", title="Older")
+    older.turn("a", "b")
+    elsewhere = Transcript(projects / "-home-me-x" / "bb000000-0000-4000-8000-000000000002.jsonl", title="Other")
+    elsewhere.turn("c", "d")
+    session.turn("hi", "hello")
+    os.utime(older.path, (1, 1))
+    os.utime(session.path, (5, 5))  # the newest here; the other folder's is newer still
+    assert cli.first_session(".", cwd="/home/me/project") == session.path
+    assert cli.first_session("bb00") == elsewhere.path and cli.first_session(None) is None
+    with pytest.raises(cli.transcript.SourceError, match="no Claude Code session started in /home/me/empty"):
+        cli.first_session(".", cwd="/home/me/empty")
+
+
+def test_dot_in_a_folder_with_no_session_says_so(capsys, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["."]) == 2
+    assert "no Claude Code session started in" in capsys.readouterr().err
+
+
+def test_without_a_terminal_here_takes_this_folders_newest(projects, session):
+    """The bug: with no terminal to ask in, --here was ignored and the newest session anywhere was taken."""
+    session.turn("hi", "hello")
+    elsewhere = Transcript(projects / "-home-me-x" / "bb000000-0000-4000-8000-000000000002.jsonl", title="Other")
+    elsewhere.turn("c", "d")
+    os.utime(session.path, (1, 1))
+    assert cli.newest(here=True, cwd="/home/me/project") == session.path
+    assert cli.newest(here=False) == elsewhere.path
+    assert cli.newest(here=True, cwd="/home/me/empty") is None
