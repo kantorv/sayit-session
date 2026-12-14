@@ -30,9 +30,8 @@ Also written: `STORAGE-MODEL.md` (2026-12-11, the user's ask): how data is store
 and the design of `storage` and `clean` (SES-15).
 
 **Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get everything up to
-SES-28; to say whether space still does nothing on a PAUSED line (SES-7). Offered, not answered: installing the
-command with `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10); remembering the view as a setting
-(SES-26).
+SES-28; to say whether space still does nothing on a PAUSED line (SES-7). The command is installed (SES-10, a link
+in `~/.local/bin`, made by the user). Offered, not answered: remembering the view as a setting (SES-26).
 
 ## How we work (agreed with the user)
 
@@ -72,7 +71,8 @@ Icons: ● voiced ○ not yet ⋯ preparing ◌ voicing ▶ playing ❚❚ pause
 ## Next, in order
 
 1. SES-7: hear from the user on space; reproduce in a test if it's real.
-2. SES-10: install the command (if the user agrees), and how to update it.
+2. (SES-10 done 2026-12-14: the user linked `~/.local/bin/sayit-session` to the checkout's `.venv/bin/sayit-session`;
+   README's Install says how. A version per release is still to come, with the first release.)
 3. SES-8: say your message (and the Teacher) as soon as it's sent, not after the reply: the biggest gain for the
    Teacher, since replies can take minutes.
 4. SES-9 (follow a folder's new sessions).

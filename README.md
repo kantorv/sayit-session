@@ -12,6 +12,7 @@ sayit-session ea55 --you --teacher  # your messages too, and the Teacher
 sayit-session --preset english      # a settings preset laid over your global settings
 sayit-session sessions              # the recent sessions
 sayit-session settings              # what's in effect, and where each value comes from
+sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
 sayit-session voices                # Kokoro's voices
 ```
 
@@ -48,6 +49,20 @@ Nothing in the session or your project is touched: it only reads the transcript.
 described (the default), `3` more descriptive. For the Reader: `0` headline, `1` brief, `2` faithful, `3` explained.
 For the Teacher, only how long it talks, never what it corrects. `-v 1` sets both, `-v teacher=0` one; for every
 start: `sayit-session set verbosity.teacher 0`.
+
+## Install
+
+From the checkout: make its environment once, then link the command into a folder on your PATH. The link runs the
+checkout itself, so `git pull` updates it (and `uv pip install --python .venv/bin/python -e .` after a dependency
+changes):
+
+```bash
+cd ~/projects/sayit/sayit-session
+uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[dev]'
+ln -s "$PWD/.venv/bin/sayit-session" ~/.local/bin/sayit-session
+```
+
+A running sayit-session keeps the code it started with: quit it (`q`) and start it again after an update.
 
 ## Needs
 
