@@ -20,7 +20,7 @@ def test_pick_by_number_id_or_enter(projects, session):
     other = Transcript(projects / "-home-me-x" / "bb000000-0000-4000-8000-000000000002.jsonl", title="Other")
     other.turn("a", "b")
     os.utime(session.path, (1, 1))  # the older one
-    assert cli.pick(inp=lambda _: "").stem.startswith("bb")
+    assert cli.pick(inp=lambda _: "").stem.startswith("bb")  # every folder's (--all)
     assert cli.pick(inp=lambda _: "2").stem.startswith("ea55")
     assert cli.pick(inp=lambda _: "ea55").stem.startswith("ea55")
     assert cli.pick(inp=lambda _: "q") is None
@@ -118,34 +118,62 @@ def test_verbosity_flags_say_what_is_wrong(capsys):
     assert "verbosity.teacher goes from 0 to 3" in capsys.readouterr().err
 
 
-def test_dot_is_the_newest_session_started_in_this_folder(projects, session):
-    """sayit-session . (the user, 2026-12-14): this folder's newest session, no list, without looking at any other
-    folder's."""
-    older = Transcript(projects / "-home-me-project" / "0dd00000-0000-4000-8000-000000000003.jsonl", title="Older")
-    older.turn("a", "b")
-    elsewhere = Transcript(projects / "-home-me-x" / "bb000000-0000-4000-8000-000000000002.jsonl", title="Other")
-    elsewhere.turn("c", "d")
+def folder_with_sessions(projects, root, name, *ids):
+    """A real folder, and Claude Code sessions started in it (oldest first)."""
+    folder = root / name
+    folder.mkdir()
+    real = os.path.realpath(folder)
+    made = []
+    for n, sid in enumerate(ids, 1):
+        t = Transcript(projects / cli.transcript.slug(real) / f"{sid}-0000-4000-8000-00000000000{n}.jsonl", title=sid)
+        t.turn("a", "b")
+        os.utime(t.path, (n * 10, n * 10))
+        made.append(t.path)
+    return real, made
+
+
+def test_a_folder_lists_its_sessions_only(projects, session, tmp_path, monkeypatch):
+    """SES-30 (the user, 2026-12-14): sayit-session FOLDER lists that folder's sessions, no argument this folder's; c
+    lists them again. Another folder's newer session isn't among them."""
+    folder, (older, newer) = folder_with_sessions(projects, tmp_path, "work", "0dd00000", "aa000000")
+    session.turn("hi", "hello")  # elsewhere, and newest of all
+    assert cli.choose(folder) == (folder, None)
+    assert cli.choose(str(tmp_path / "work") + "/") == (folder, None)
+    monkeypatch.chdir(folder)
+    assert cli.choose(None) == (folder, None) and cli.choose(".") == (folder, None)
+    assert cli.pick(folder, inp=lambda _: "") == newer
+    assert cli.pick(folder, inp=lambda _: "2") == older
+    answers = iter(["3", "q"])
+    assert cli.pick(folder, inp=lambda _: next(answers)) is None
+
+
+def test_y_takes_the_folders_newest(projects, session, tmp_path):
+    folder, (_, newer) = folder_with_sessions(projects, tmp_path, "work", "0dd00000", "aa000000")
     session.turn("hi", "hello")
-    os.utime(older.path, (1, 1))
-    os.utime(session.path, (5, 5))  # the newest here; the other folder's is newer still
-    assert cli.first_session(".", cwd="/home/me/project") == session.path
-    assert cli.first_session("bb00") == elsewhere.path and cli.first_session(None) is None
-    with pytest.raises(cli.transcript.SourceError, match="no Claude Code session started in /home/me/empty"):
-        cli.first_session(".", cwd="/home/me/empty")
+    assert cli.newest(folder) == newer
+    assert cli.newest(None) == session.path  # --all -y: the newest anywhere
+    (tmp_path / "empty").mkdir()
+    assert cli.newest(str(tmp_path / "empty")) is None
 
 
-def test_dot_in_a_folder_with_no_session_says_so(capsys, tmp_path, monkeypatch):
+def test_a_folder_with_no_session_says_so(capsys, tmp_path, monkeypatch):
+    """With -y, or without a terminal (as here), a folder with no session is an error naming it."""
     monkeypatch.chdir(tmp_path)
-    assert cli.main(["."]) == 2
-    assert "no Claude Code session started in" in capsys.readouterr().err
+    assert cli.main(["-y"]) == 2
+    assert f"no Claude Code session started in {os.path.realpath(tmp_path)}" in capsys.readouterr().err
+    assert cli.main(["."]) == 2 and cli.main([]) == 2  # no terminal to ask in: as -y
+    assert "(sayit-session --all: every folder's)" in capsys.readouterr().err
 
 
-def test_without_a_terminal_here_takes_this_folders_newest(projects, session):
-    """The bug: with no terminal to ask in, --here was ignored and the newest session anywhere was taken."""
+def test_an_id_still_names_a_session_and_bad_folders_are_refused(projects, session, tmp_path, capsys):
     session.turn("hi", "hello")
-    elsewhere = Transcript(projects / "-home-me-x" / "bb000000-0000-4000-8000-000000000002.jsonl", title="Other")
-    elsewhere.turn("c", "d")
-    os.utime(session.path, (1, 1))
-    assert cli.newest(here=True, cwd="/home/me/project") == session.path
-    assert cli.newest(here=False) == elsewhere.path
-    assert cli.newest(here=True, cwd="/home/me/empty") is None
+    assert cli.choose("ea55") == (None, session.path)
+    assert cli.choose(None, every=True) == (None, None)
+    with pytest.raises(cli.transcript.SourceError, match="no folder"):
+        cli.choose(str(tmp_path / "missing"))
+    with pytest.raises(cli.transcript.SourceError, match="no session 'zz'"):
+        cli.choose("zz")
+    assert cli.main(["--all", str(tmp_path)]) == 2
+    assert "--all lists every folder's sessions: give it no folder" in capsys.readouterr().err
+    assert cli.main([str(tmp_path / "missing")]) == 2
+    assert "no folder" in capsys.readouterr().err

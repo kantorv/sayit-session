@@ -6,10 +6,11 @@ voice, and a Teacher can point out the mistakes in your English as you work.
 
 ```bash
 sayit-session setup                 # once: Kokoro's files and its own Python environment, then a test sentence
-sayit-session                       # pick one of your recent sessions, then listen
+sayit-session                       # pick one of this folder's sessions (Enter: the newest), then listen
+sayit-session ~/projects/whatever   # pick one of that folder's sessions
+sayit-session -y                    # this folder's newest session: no list, no question (also: FOLDER -y)
+sayit-session --all                 # pick from every folder's sessions (--all -y: the newest anywhere)
 sayit-session ea55d16c              # that session (an id or a unique prefix of one)
-sayit-session .                     # the newest session started in this folder: no list, no question
-sayit-session --here                # the list, only this folder's sessions (Enter: the newest)
 sayit-session ea55 --you --teacher  # your messages too, and the Teacher
 sayit-session --preset english      # a settings preset laid over your global settings
 sayit-session sessions              # the recent sessions
