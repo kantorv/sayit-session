@@ -1,6 +1,6 @@
 """sayit-session: hear your Claude Code session read aloud, your own messages too, and a Teacher for your English.
 
-    sayit-session [SESSION | .] [--you] [--teacher] [--preset NAME] [-v [ROLE=]N] [--model M] [--speed X] [--last]
+    sayit-session [FOLDER | SESSION] [-y | --all] [--you] [--teacher] [--preset NAME] [-v [ROLE=]N] [--model M] [--speed X] [--last]
     sayit-session sessions [-n N] [--here]      the recent sessions
     sayit-session setup [--models DIR] [--cpu | --gpu]
     sayit-session voices                        Kokoro's voices
@@ -90,36 +90,48 @@ def show_turn(turn: dict, out=None):
 
 
 # choosing a session
-def first_session(arg: str | None, cwd: str | None = None) -> Path | None:
-    """The session asked for on the command line: an id or a prefix of one, or "." for the newest session started in
-    this folder (no list, no question); None when none was named (then the picker asks). SourceError says why not."""
-    if arg == ".":
-        folder = cwd or os.getcwd()
-        found = transcript.list_sessions(1, cwd=folder)
-        if not found:
-            raise transcript.SourceError(f"no Claude Code session started in {home_short(folder)} (sayit-session "
-                                         "sessions lists them all)")
-        return Path(found[0]["path"])
-    return transcript.find_transcript(arg) if arg else None
+def is_folder(arg: str) -> bool:
+    """A folder on the command line, not a session id: ".", a path (with a /, or ~), or a folder that's there."""
+    return arg in (".", "..") or "/" in arg or arg.startswith("~") or os.path.isdir(arg)
 
 
-def newest(here: bool, cwd: str | None = None) -> Path | None:
-    """The newest session, without asking (no terminal to ask in): this folder's with --here."""
-    found = transcript.list_sessions(1, cwd=(cwd or os.getcwd()) if here else None)
+def choose(arg: str | None, every: bool = False) -> tuple[str | None, Path | None]:
+    """What the command line names: (folder, None) for a folder, whose sessions the picker lists (no argument: this
+    folder; --all: every folder's, folder None), or (None, path) for a session id or a prefix of one (then c lists
+    every folder's). SourceError says why not."""
+    if arg and not is_folder(arg):
+        return None, transcript.find_transcript(arg)
+    if every:
+        if arg:
+            raise transcript.SourceError("--all lists every folder's sessions: give it no folder")
+        return None, None
+    folder = os.path.realpath(os.path.expanduser(arg or "."))
+    if not os.path.isdir(folder):
+        raise transcript.SourceError(f"no folder {arg}")
+    return folder, None
+
+
+def scope(folder: str | None) -> str:
+    return f"started in {home_short(folder)}" if folder else f"under {paths.projects_dir()}"
+
+
+def newest(folder: str | None) -> Path | None:
+    """The newest session, without asking (-y, or no terminal to ask in): the folder's, or anywhere's (None)."""
+    found = transcript.list_sessions(1, cwd=folder)
     return Path(found[0]["path"]) if found else None
 
 
-def pick(here: bool = False, inp=input) -> Path | None:
-    """The recent sessions, numbered; the one chosen (Enter: the newest), or None to quit."""
+def pick(folder: str | None = None, inp=input) -> Path | None:
+    """The recent sessions (the folder's, or every folder's when it's None), numbered; the one chosen (Enter: the
+    newest), or None to quit."""
     shown, limit = [], 15
     while True:
-        sessions = transcript.list_sessions(limit, cwd=os.getcwd() if here else None)
+        sessions = transcript.list_sessions(limit, cwd=folder)
         if not sessions:
-            print("no Claude Code sessions" + (" started in this folder" if here else "") +
-                  f" under {paths.projects_dir()}")
+            print(f"no Claude Code sessions {scope(folder)}" + (" (sayit-session --all: every folder's)" if folder else ""))
             return None
         width = shutil.get_terminal_size((100, 30)).columns
-        print(paint("Recent Claude Code sessions, newest first:", "bold"))
+        print(paint("Recent Claude Code sessions" + (f" in {home_short(folder)}" if folder else "") + ", newest first:", "bold"))
         for i, s in enumerate(sessions[len(shown):], len(shown) + 1):
             print(session_line(i, s, width))
         shown = sessions
@@ -273,12 +285,17 @@ def run(a) -> int:
     except (sm.SettingsError, ValueError) as e:
         print(f"sayit-session: {e}", file=sys.stderr)
         return 2
-    here = a.here or a.session == "."  # this folder's sessions: in the picker too, when c switches
-    try:
-        path = first_session(a.session)
+    try:  # a folder (none: this one) whose sessions the picker lists, then again when c switches; or a session id
+        folder, path = choose(a.session, a.all)
     except transcript.SourceError as e:
         print(f"sayit-session: {e}", file=sys.stderr)
         return 2
+    if path is None and (a.yes or not sys.stdin.isatty()):  # its newest, no question (SES-30)
+        path = newest(folder)
+        if path is None:
+            print(f"sayit-session: no Claude Code session {scope(folder)}" +
+                  (" (sayit-session --all: every folder's)" if folder else ""), file=sys.stderr)
+            return 2
     eng = values["engine"]
     engine = tts.Kokoro(eng["port"], eng["device"], eng["models"])
     reader = Reader(values, engine)
@@ -294,7 +311,7 @@ def run(a) -> int:
     try:
         while True:
             if path is None:
-                path = pick(here) if sys.stdin.isatty() else newest(here)
+                path = pick(folder) if sys.stdin.isatty() else newest(folder)
                 if path is None:
                     return 0
             turns = reader.attach(path)
@@ -371,8 +388,11 @@ def cmd_settings(a) -> int:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
                                 epilog="also: sayit-session sessions | setup | voices | settings | set (each with --help)")
-    p.add_argument("session", nargs="?", help="a session id or a unique prefix of one; . the newest session started "
-                                              "in this folder, no list (default: pick from a list)")
+    p.add_argument("session", nargs="?", metavar="FOLDER | SESSION",
+                   help="a folder: pick from its sessions (default: this folder; . is this folder too); or a session "
+                        "id, or a unique prefix of one")
+    p.add_argument("-y", "--yes", action="store_true", help="the folder's newest session, no list, no question")
+    p.add_argument("--all", action="store_true", help="every folder's sessions, not one folder's")
     p.add_argument("--you", action=argparse.BooleanOptionalAction, default=None,
                    help="your own messages said too, in your voice (roles.you)")
     p.add_argument("--teacher", action=argparse.BooleanOptionalAction, default=None,
@@ -385,7 +405,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--model", help="the model that rewrites the replies; none: read as written (read.model)")
     p.add_argument("--speed", type=float, help="the speed you start at, 0.5 to 2.0 (player.speed)")
     p.add_argument("--last", action="store_true", help="play the last reply now, then wait for new ones")
-    p.add_argument("--here", action="store_true", help="the list shows only sessions started in this folder")
+    p.add_argument("--here", action="store_true", help=argparse.SUPPRESS)  # SES-29's: this folder, now the default
     p.add_argument("--cpu", action="store_true", help="Kokoro on the CPU (engine.device)")
     p.add_argument("--version", action="version", version=f"sayit-session {__version__}")
     return p

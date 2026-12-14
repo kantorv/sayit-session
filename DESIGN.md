@@ -11,7 +11,9 @@ and a dashboard; sayit-session keeps only reading a session aloud, as a product 
 ## 1. What it does
 
 ```
-sayit-session                     # pick a session from the recent ones, then hear it
+sayit-session                     # pick one of this folder's sessions, then hear it
+sayit-session ~/projects/x        # pick one of that folder's sessions (-y: its newest, no question)
+sayit-session --all               # pick from every folder's sessions
 sayit-session ea55d16c            # that session (an id or a unique prefix of one)
 sayit-session ea55 --you          # your messages too, in your voice
 sayit-session ea55 --teacher      # the Teacher: your English, corrected when it's worth it
