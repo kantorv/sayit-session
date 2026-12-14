@@ -19,9 +19,9 @@ TYPES = {"tense", "articles", "prepositions", "word-order", "agreement", "plural
 CLOSE_ENOUGH = 0.6  # how alike (difflib's ratio) the corrected message must be to yours to be said
 
 
-def ask_input(said: str, seen: list[str], since_upgrade: int) -> str:
-    return (f"<seen>{', '.join(seen) or 'none'}</seen>\n<since-upgrade>{since_upgrade}</since-upgrade>\n\n"
-            f"<message>{said.strip()}</message>\n")
+def ask_input(said: str, seen: list[str], since_upgrade: int, verbosity: int = 2) -> str:
+    return (f"<seen>{', '.join(seen) or 'none'}</seen>\n<since-upgrade>{since_upgrade}</since-upgrade>\n"
+            f"<verbosity>{verbosity}</verbosity>\n\n<message>{said.strip()}</message>\n")
 
 
 def parse(out: str) -> dict:
@@ -58,12 +58,13 @@ def settle(verdict: dict, written: str) -> dict:
     return v
 
 
-def check(said: str, *, seen: list[str] | tuple = (), since_upgrade: int = 99, model: str = "haiku") -> dict:
+def check(said: str, *, seen: list[str] | tuple = (), since_upgrade: int = 99, model: str = "haiku",
+          verbosity: int = 2) -> dict:
     """Your message judged: {"level", "type", "teacher", "others", "corrected", "you", "strayed"}. ModelError says why it
-    couldn't be."""
+    couldn't be. verbosity (0 to 3, SES-28): how much the Teacher says, never what it judges."""
     written = ear.your_words(said)
     instructions = ear.prompt("teacher")
-    asked = ask_input(ear.mark_pasted(said), list(seen), min(since_upgrade, 3))
+    asked = ask_input(ear.mark_pasted(said), list(seen), min(since_upgrade, 3), int(verbosity))
     k = ear.key("teacher", model, instructions, asked)
     kept = paths.cache_dir("teacher") / f"{k}.json"
     if kept.exists():

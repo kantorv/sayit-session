@@ -24,12 +24,13 @@ session (the jira-sdlc one, `491c10ed`), each item a card, done:
 | SES-23 | an expanded view on `x`: every line's whole text, wrapped at words (closes SES-14) |
 | SES-24 | fix: system events (a background agent's task-notification) were taken as your messages |
 | SES-25 | fix: expanded, Teacher and You rows didn't light the word being said |
+| SES-28 | (2026-12-14) verbosity 0 to 3 for the Reader and the Teacher (Sayit's AET-101 scale; an old `[read] verbosity` is mapped), `-v N` / `-v teacher=N`, and `sayit-session set KEY VALUE` |
 
 Also written: `STORAGE-MODEL.md` (2026-12-11, the user's ask): how data is stored, parts and speeds, what it costs,
 and the design of `storage` and `clean` (SES-15).
 
 **Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get everything up to
-SES-25; to say whether space still does nothing on a PAUSED line (SES-7). Offered, not answered: installing the
+SES-28; to say whether space still does nothing on a PAUSED line (SES-7). Offered, not answered: installing the
 command with `uv tool install --editable ~/projects/sayit/sayit-session` (SES-10); remembering the view as a setting
 (SES-26).
 

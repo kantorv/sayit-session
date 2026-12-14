@@ -40,6 +40,7 @@ A turn is said in this order:
 | Repository | Local git only for now; GitHub and a PyPI name later |
 | The engine | Its own setup (`sayit-session setup`): its own Kokoro environment and files, reusing files already on the machine |
 | Settings | One global file; `--preset FILE` (or a name in the presets folder) laid over it |
+| Verbosity (2026-12-14, SES-28) | Sayit's scale for the Reader and the Teacher: 0 the fewest words (still correct sentences), 1 brief, 2 as now, 3 more descriptive; the Reader's 1 to 5 moved onto it (an old value is read, mapped); `sayit-session set` writes a setting |
 
 ## 3. How it works
 
@@ -57,9 +58,9 @@ transcript (.jsonl) ─► transcript/ ─► a turn {said, reply}
 - **Kokoro** is a child process (`kokoro/kokoro_service.py`, run by its own Python): the model loads once and stays
   warm. If a Kokoro service already answers on the port, it's used as it is. It stops when sayit-session quits.
 - **The model** is `claude -p` with no tools, no session kept, in a neutral folder: Claude Code is the one thing
-  needed besides `uv`. The rewrite's instructions are `prompts/reader.md` (verbosity 1 to 5, from sayit); the
+  needed besides `uv`. The rewrite's instructions are `prompts/reader.md` (verbosity 0 to 3, from Sayit); the
   Teacher's are `prompts/teacher.md` (the English trainer's rubric: levels 0 to 3, one point per turn, repeats
-  become lessons).
+  become lessons; `<verbosity>` 0 to 3 sets how long it talks, never what it judges).
 - **Your words are never given to the rewrite**: asked to voice a request, a model answers it. The Teacher reads
   them only to judge the English, and returns JSON; a corrected message that strays too far from yours is not used.
 - **Caches** (`~/.local/share/sayit-session/cache/`): recordings by (voice, speed, text), rewrites and the Teacher's
@@ -72,12 +73,16 @@ transcript (.jsonl) ─► transcript/ ─► a turn {said, reply}
 
 `~/.config/sayit-session/settings.toml`, written with comments on the first run; `--preset NAME` reads
 `~/.config/sayit-session/presets/NAME.toml` (or a path), laid over the global file key by key; flags over both.
-`sayit-session settings` prints what's in effect and where each value comes from.
+`sayit-session settings` prints what's in effect and where each value comes from; `sayit-session set KEY VALUE`
+writes one into the global file, its comments kept (SES-28).
 
 ```toml
 [read]
 model = "haiku"         # the model that rewrites replies for the ear ("none": read as written)
-verbosity = 3           # 1 headline … 3 faithful … 5 taught
+
+[verbosity]             # how much each says: 0 the fewest words · 1 brief · 2 as described · 3 more descriptive
+reader = 2              # 0 headline · 1 brief · 2 faithful · 3 explained
+teacher = 2             # how long the Teacher talks; never what it corrects
 
 [roles]
 you = false             # your messages said too (--you)
