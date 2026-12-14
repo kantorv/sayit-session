@@ -22,6 +22,47 @@ sayit-session voices                # Kokoro's voices
 Run it in a terminal of its own, next to Claude Code. It starts the voice engine, follows the session, and plays.
 Nothing in the session or your project is touched: it only reads the transcript.
 
+## Starting it
+
+```
+sayit-session [FOLDER | SESSION] [-y | --all] [options]
+```
+
+The folder (or session id) and the options go in any order: first, last or in between. One thing to watch: an option
+that takes a value takes the next word, so give it one (`--preset ~/x` would take `~/x` as the preset's name).
+
+| Option | Does | Setting it changes for this run |
+|---|---|---|
+| `FOLDER` | pick from the sessions started in that folder (none given: this folder; `.` is this folder too) | |
+| `SESSION` | that session: an id, or a unique prefix of one (anything that isn't a folder) | |
+| `-y`, `--yes` | the folder's newest session: no list, no question | |
+| `--all` | pick from every folder's sessions (`--all -y`: the newest anywhere) | |
+| `--you` / `--no-you` | your own messages said too, in your voice | `roles.you` |
+| `--teacher` / `--no-teacher` | the Teacher: your English corrected when it's worth it | `roles.teacher` |
+| `-v N`, `-v ROLE=N` | how much each says, 0 to 3; `N` for both, `reader=N` or `teacher=N` for one (repeatable) | `verbosity.*` |
+| `--model M` | the model that rewrites the replies; `none`: read as written | `read.model` |
+| `--speed X` | the speed you start at, 0.5 to 2.0 | `player.speed` |
+| `--preset NAME` | a settings file laid over the global one: a name in the presets folder, or a path | |
+| `--last` | play the last reply now, then wait for new ones | |
+| `--cpu` | Kokoro on the CPU | `engine.device` |
+
+Some whole lines:
+
+```bash
+sayit-session ~/projects/shop -y --you --teacher      # that folder's newest session, your messages and the Teacher
+sayit-session --you --teacher ~/projects/shop -y      # the same: the order doesn't matter
+sayit-session -y --last                               # this folder's newest, its last reply played straight away
+sayit-session ~/projects/shop --preset english        # pick from that folder's sessions, with your "english" preset
+sayit-session -y --teacher -v teacher=0 --no-you      # the Teacher in the fewest words, your messages not said
+sayit-session ~/projects/shop -v 1 --speed 1.25       # brief Reader and Teacher, a bit faster
+sayit-session -y --model none                         # Claude's replies read as written, no rewrite
+sayit-session --all -y --you                          # the newest session anywhere, your messages too
+sayit-session ea55 --teacher --cpu                    # session ea55…, the Teacher, Kokoro on the CPU
+```
+
+Flags change only this run; for every run, put them into the settings (`sayit-session set roles.teacher on`, or a
+preset).
+
 ## Keys
 
 | Key | Does |
