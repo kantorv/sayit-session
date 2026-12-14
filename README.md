@@ -8,6 +8,8 @@ voice, and a Teacher can point out the mistakes in your English as you work.
 sayit-session setup                 # once: Kokoro's files and its own Python environment, then a test sentence
 sayit-session                       # pick one of your recent sessions, then listen
 sayit-session ea55d16c              # that session (an id or a unique prefix of one)
+sayit-session .                     # the newest session started in this folder: no list, no question
+sayit-session --here                # the list, only this folder's sessions (Enter: the newest)
 sayit-session ea55 --you --teacher  # your messages too, and the Teacher
 sayit-session --preset english      # a settings preset laid over your global settings
 sayit-session sessions              # the recent sessions
