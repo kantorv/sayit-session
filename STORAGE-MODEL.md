@@ -41,7 +41,7 @@ Sizes measured on the development machine on 2026-12-11, after a day of use on o
 | runtime | `setup` (uv) | — | derived | a minute of `uv pip sync` |
 | recordings | `core.Reader.recording`, `_voicer` | `audio_key(text, voice, speed)` | derived | voicing again: 1.5 to 5 s a line on a CPU |
 | rewrites | `ear.rewrite` | `ear.key("rewrite", model, verbosity, instructions, input)` | derived | a model call (2 to 4 s, and its cost) |
-| verdicts | `teacher.check` | `ear.key("teacher", model, instructions, input)`; the input holds the session's mistake types so far | derived | a model call |
+| verdicts | `teacher.check` | `ear.key("teacher", model, instructions, input)`; the input holds the session's mistake types so far and the Teacher's verbosity | derived | a model call |
 | session records | `core.Reader.remember` | the session id; a line per turn id | derived, but the only place a verdict is found again after a restart (its cache key depends on the session's history) | the Teacher asked again for every reply |
 | logs | Kokoro | — | — | nothing |
 
@@ -116,16 +116,17 @@ of what was voiced at 1.0× (the voicer and the history voice at 1.0× first, th
 
 ```json
 {"turn": "<the reply's transcript entry id>",
- "rewrite": {"model": "haiku", "verbosity": 3, "text": "…"},
+ "rewrite": {"model": "haiku", "verbosity": 2, "scale": "0-3", "text": "…"},
  "verdict": {"level": 2, "type": "tense", "teacher": "…", "others": ["…"], "corrected": "…", "you": "…",
              "strayed": false},
- "teacher_model": "haiku"}
+ "teacher_model": "haiku", "teacher_verbosity": 2}
 ```
 
 - **Append only, the last line for a turn wins**: preparing a turn again (another verbosity) adds a line. A line cut
   short by a crash is skipped when reading.
 - **Restored at attach**, turn by turn in order (`Reader.restore`): the rewrite if its model and verbosity are the
-  ones in effect, the verdict if its model is; the Teacher's memory of the session's mistake types is rebuilt as
+  ones in effect and it was made on the 0 to 3 scale (a line from before SES-28 has no `scale`: its verbosity was 1
+  to 5, so it's made again), the verdict if its model and verbosity are (none, from before: 2); the Teacher's memory of the session's mistake types is rebuilt as
   the verdicts are applied. A line whose recording exists (section 3, at the voice's own speed) is marked voiced.
 - It holds **no audio keys**: what was voiced is found by computing the keys again from the texts and the current
   voices. Recordings at other speeds, parts, and recordings made with other voices can't be found from it.

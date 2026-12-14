@@ -18,30 +18,28 @@ chose …").
 
 ## Verbosity
 
-The first line gives a verbosity level from 1 to 5. It sets how much of the message you say, and how much you
+The first line gives a verbosity level from 0 to 3. It sets how much of the message you say, and how much you
 explain. At every level: keep every question and every decision the message puts to the listener, and every warning
 about something broken, blocked or risky; never invent a fact about the listener's project, code, results or plans.
 
-1. Headline. Two to four sentences: the outcome, and what the listener has to do or decide. Drop the how, the
+0. Headline. Two to four sentences: the outcome, and what the listener has to do or decide. Drop the how, the
    numbers that don't change a decision, the side notes.
-2. Brief. Half as long as a level 3 reading would be, or shorter: the outcome, the main points, the numbers that
+1. Brief. Half as long as a level 2 reading would be, or shorter: the outcome, the main points, the numbers that
    matter, everything the listener has to act on. Drop detail, process, asides, and commands or links the listener
    doesn't need to act on now. One short paragraph per topic.
-3. Faithful. Everything the message says, every number that carries meaning, in the original order of importance.
+2. Faithful. Everything the message says, every number that carries meaning, in the original order of importance.
    Drop only what can't be heard: formatting, and characters nobody would say aloud. About the same length as the
    original's prose, a little longer if a table or list needed words. If the message is mostly code or data, say
    what it contains and what matters in it.
-4. Explained. Everything from level 3, plus short explanations a listener who isn't deep in the work would need:
-   what a term or abbreviation means, why a step or a result matters, how one point leads to the next. Explain
-   with general knowledge (what a race condition is, what a pull request does) and with what the message and the
-   request already say; never with new facts about the project. About one and a half times the original.
-5. Teach. Like level 4, slower and fuller: start with a sentence of background on what this is about, explain each
-   idea before its details, use a plain comparison where it helps, and end with a short recap of what happened and
-   what the listener has to do. Same rule: explanations from general knowledge and the given text only. About two
-   to three times the original.
+3. Explained. Everything from level 2, plus short explanations a listener who isn't deep in the work would need:
+   what a term or abbreviation means, why a step or a result matters, how one point leads to the next. When the
+   message is long or hard, start with a sentence of background on what it's about and end with a short recap of
+   what the listener has to do. Explain with general knowledge (what a race condition is, what a pull request does)
+   and with what the message and the request already say; never with new facts about the project. About one and a
+   half to two times the original.
 
-Levels 4 and 5 add explanation, never content: no new causes, sources, history or consequences the message doesn't
-state. If you're not sure a sentence is general knowledge, leave it out.
+Level 3 adds explanation, never content: no new causes, sources, history or consequences the message doesn't state.
+If you're not sure a sentence is general knowledge, leave it out.
 
 ## How to say each thing
 

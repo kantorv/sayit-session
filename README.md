@@ -42,7 +42,12 @@ Nothing in the session or your project is touched: it only reads the transcript.
    the meaning or one you've made before in this session (3).
 3. **Corrected** (with both): your message corrected, in your voice; silent ("✓ nothing to correct") when it was
    fine.
-4. **Reader**: Claude's reply for the ear, at your verbosity (`-v 1` headline … `3` faithful … `5` taught).
+4. **Reader**: Claude's reply for the ear, at your verbosity.
+
+**How much each says**, its verbosity, 0 to 3: `0` the fewest words (still correct sentences), `1` brief, `2` as
+described (the default), `3` more descriptive. For the Reader: `0` headline, `1` brief, `2` faithful, `3` explained.
+For the Teacher, only how long it talks, never what it corrects. `-v 1` sets both, `-v teacher=0` one; for every
+start: `sayit-session set verbosity.teacher 0`.
 
 ## Needs
 
@@ -60,8 +65,12 @@ Python 3.11+ (standard library only), Claude Code (`claude`, logged in: the rewr
 you = true
 teacher = true
 
-[read]
-verbosity = 2
+[verbosity]
+reader = 1
 ```
+
+`sayit-session set KEY VALUE` writes one setting into the global file, keeping its comments (`sayit-session set
+roles.teacher on`, `sayit-session set player.speed 1.2`); `sayit-session settings` lists them all. A file from before
+(`[read] verbosity`, 1 to 5) still works: it's read as the reader's verbosity on the new scale.
 
 How it's built and why: [DESIGN.md](DESIGN.md). Working on it: [CLAUDE.md](CLAUDE.md).

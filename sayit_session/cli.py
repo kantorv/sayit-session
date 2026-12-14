@@ -1,10 +1,11 @@
 """sayit-session: hear your Claude Code session read aloud, your own messages too, and a Teacher for your English.
 
-    sayit-session [SESSION] [--you] [--teacher] [--preset NAME] [-v N] [--model M] [--speed X] [--last]
+    sayit-session [SESSION] [--you] [--teacher] [--preset NAME] [-v [ROLE=]N] [--model M] [--speed X] [--last]
     sayit-session sessions [-n N] [--here]      the recent sessions
     sayit-session setup [--models DIR] [--cpu | --gpu]
     sayit-session voices                        Kokoro's voices
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
+    sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
 Standard library only: it runs with any Python 3.11+.
 """
@@ -152,7 +153,10 @@ class View:
                                                                      " (already running)"),
                   "starting": "kokoro … starting", "failed": f"kokoro ✗ {e.reason}"}.get(e.state, "kokoro (stopped)")
         read = self.values["read"]
-        how = "as written" if read["model"] == "none" else f"{read['model']} · verbosity {read['verbosity']}"
+        levels = self.values.get("verbosity") or {}
+        r, t = levels.get("reader", 2), levels.get("teacher", 2)
+        how = ("as written" if read["model"] == "none" else f"{read['model']} · verbosity {r}") + \
+            (f", teacher {t}" if t != r or read["model"] == "none" else "")
         on = {True: "● on ", False: "○ off"}
         you, teach = self.reader.you_on, self.reader.teacher_on
         view = "collapse" if getattr(self.deck, "expanded", False) else "expand"
@@ -225,8 +229,18 @@ def run(a) -> int:
         overrides["roles.you"] = a.you
     if a.teacher is not None:
         overrides["roles.teacher"] = a.teacher
-    if a.verbosity is not None:
-        overrides["read.verbosity"] = a.verbosity
+    for v in a.verbosity or []:  # N: every role; ROLE=N: one (SES-28)
+        who, sep, level = v.rpartition("=")
+        roles = [who] if sep else ["reader", "teacher"]
+        if sep and who not in ("reader", "teacher"):
+            print(f"sayit-session: -v {v}: the roles with a verbosity are reader and teacher", file=sys.stderr)
+            return 2
+        try:
+            number = int(level)
+        except ValueError:
+            print(f"sayit-session: -v takes N or ROLE=N, 0 to 3, not {v!r}", file=sys.stderr)
+            return 2
+        overrides.update({f"verbosity.{r}": number for r in roles})
     if a.model:
         overrides["read.model"] = a.model
     if a.speed is not None:
@@ -336,21 +350,23 @@ def cmd_settings(a) -> int:
     for full in sm.TYPES:
         section, _, key = full.partition(".")
         src = sources[full]
-        print(f"{full:16} {values[section][key]!r:24} {paint(src if src in ('default', 'flag') else home_short(src), 'dim')}")
+        print(f"{full:18} {values[section][key]!r:24} {paint(src if src in ('default', 'flag') else home_short(src), 'dim')}")
     return 0
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
-                                epilog="also: sayit-session sessions | setup | voices | settings (each with --help)")
+                                epilog="also: sayit-session sessions | setup | voices | settings | set (each with --help)")
     p.add_argument("session", nargs="?", help="a session id or a unique prefix of one (default: pick from a list)")
     p.add_argument("--you", action=argparse.BooleanOptionalAction, default=None,
                    help="your own messages said too, in your voice (roles.you)")
     p.add_argument("--teacher", action=argparse.BooleanOptionalAction, default=None,
                    help="the Teacher: your English corrected when it's worth it (roles.teacher)")
     p.add_argument("--preset", help="a settings file laid over the global one: a name in the presets folder, or a path")
-    p.add_argument("-v", "--verbosity", type=int, choices=range(1, 6), metavar="1-5",
-                   help="how much of each reply you hear: 1 headline … 3 faithful … 5 taught (read.verbosity)")
+    p.add_argument("-v", "--verbosity", action="append", metavar="[ROLE=]N",
+                   help="how much each says, 0 to 3: 0 the fewest words, 1 brief, 2 as described, 3 more "
+                        "descriptive; N for the reader and the teacher, reader=N or teacher=N for one (repeatable; "
+                        "verbosity.reader, verbosity.teacher)")
     p.add_argument("--model", help="the model that rewrites the replies; none: read as written (read.model)")
     p.add_argument("--speed", type=float, help="the speed you start at, 0.5 to 2.0 (player.speed)")
     p.add_argument("--last", action="store_true", help="play the last reply now, then wait for new ones")
@@ -372,10 +388,26 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
         g.add_argument("--cpu", action="store_true", help="the CPU build")
     elif name == "settings":
         p.add_argument("--preset", help="show it laid over the global file")
+    elif name == "set":
+        p.description = "write one setting into the global file (comments kept); sayit-session settings lists them"
+        p.add_argument("key", help="section.name, e.g. verbosity.reader, roles.teacher, player.speed")
+        p.add_argument("value", help="on/off for a switch, a number, or text")
     return p
 
 
-COMMANDS = {"sessions": cmd_sessions, "setup": cmd_setup, "voices": cmd_voices, "settings": cmd_settings}
+def cmd_set(a) -> int:
+    try:
+        value = sm.set_value(a.key, a.value)
+    except sm.SettingsError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 2
+    print(f"{a.key} = {value!r}  ({home_short(str(paths.settings_file()))}; a running sayit-session takes it at its "
+          "next start)")
+    return 0
+
+
+COMMANDS = {"sessions": cmd_sessions, "setup": cmd_setup, "voices": cmd_voices, "settings": cmd_settings,
+            "set": cmd_set}
 
 
 def main(argv: list[str] | None = None) -> int:

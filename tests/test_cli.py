@@ -31,7 +31,7 @@ def test_pick_by_number_id_or_enter(projects, session):
 def test_settings_shows_where_values_come_from(capsys):
     assert cli.main(["settings"]) == 0
     out = capsys.readouterr().out
-    assert "read.verbosity" in out and "not set up: sayit-session setup" in out
+    assert "verbosity.reader" in out and "verbosity.teacher" in out and "not set up: sayit-session setup" in out
     assert paths.settings_file().exists()
 
 
@@ -51,7 +51,7 @@ def test_banner_shows_the_session_engine_and_switches(session, engine):
     view = cli.View(r, engine, v, "english")
     text = "\n".join(view.lines())
     assert "ea55d16c Fixing the tests" in text and "1 reply" in text
-    assert "kokoro ✓ cpu" in text and "haiku · verbosity 3 · preset english" in text
+    assert "kokoro ✓ cpu" in text and "haiku · verbosity 2 · preset english" in text
     assert "you ○ off" in text and "teacher ● on" in text
 
 
@@ -90,3 +90,29 @@ def test_setup_links_good_files_and_refuses_others(tmp_path, monkeypatch):
     (folder / "voices-v1.0.bin").unlink()
     with pytest.raises(setup.SetupError, match="not the expected file"):
         setup.model_files(src, lambda s: None)
+
+
+def test_set_writes_the_global_file(capsys):
+    assert cli.main(["set", "verbosity.teacher", "0"]) == 0
+    assert "verbosity.teacher = 0" in capsys.readouterr().out
+    assert sm.resolve()[0]["verbosity"]["teacher"] == 0
+    assert cli.main(["set", "verbosity.read", "0"]) == 2
+    assert "verbosity.reader" in capsys.readouterr().err
+
+
+def test_banner_says_the_teachers_verbosity_when_it_differs(session, engine):
+    session.turn("hi", "hello")
+    v = copy.deepcopy(sm.DEFAULTS)
+    v["verbosity"] = {"reader": 1, "teacher": 0}
+    r = Reader(v, engine)
+    r.attach(session.path, follow=False)
+    assert "haiku · verbosity 1, teacher 0" in "\n".join(cli.View(r, engine, v, None).lines())
+
+
+def test_verbosity_flags_say_what_is_wrong(capsys):
+    assert cli.main(["-v", "partner=1"]) == 2
+    assert "the roles with a verbosity are reader and teacher" in capsys.readouterr().err
+    assert cli.main(["-v", "much"]) == 2
+    assert "-v takes N or ROLE=N, 0 to 3" in capsys.readouterr().err
+    assert cli.main(["-v", "teacher=9"]) == 2
+    assert "verbosity.teacher goes from 0 to 3" in capsys.readouterr().err

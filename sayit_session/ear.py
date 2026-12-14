@@ -2,7 +2,7 @@
 
 `speakable` is the plain cleanup (links, citations, markdown marks out). `ask` runs a small model (`claude -p`, no
 tools, no session kept, in a neutral folder) with given instructions; `rewrite` uses it to turn a reply written for
-the screen into one written for the ear (prompts/reader.md, verbosity 1 to 5). The command is SAYIT_SESSION_CLAUDE,
+the screen into one written for the ear (prompts/reader.md, verbosity 0 to 3). The command is SAYIT_SESSION_CLAUDE,
 else `claude`.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import tempfile
 
 from . import paths
 
-VERBOSITY = (1, 5)  # 1 the headline … 3 faithful … 5 taught
+VERBOSITY = (0, 3)  # 0 the headline, 1 brief, 2 faithful, 3 explained (1 to 5 before SES-28)
 
 
 class ModelError(Exception):
@@ -91,15 +91,15 @@ def ask(instructions: str, text: str, model: str, timeout: float = 180) -> str:
     return out
 
 
-def rewrite_input(text: str, request: str = "", verbosity: int = 3) -> str:
+def rewrite_input(text: str, request: str = "", verbosity: int = 2) -> str:
     """What the rewrite reads: the verbosity, what you asked (context only), the reply."""
-    parts = [f"Verbosity: {verbosity}", ""]
+    parts = [f"Verbosity: {verbosity} (0 to 3)", ""]
     if request.strip():
         parts += ["<request>", request.strip(), "</request>", ""]
     return "\n".join(parts + ["<message>", text.strip(), "</message>"]) + "\n"
 
 
-def rewrite(text: str, *, request: str = "", verbosity: int = 3, model: str = "haiku") -> str:
+def rewrite(text: str, *, request: str = "", verbosity: int = 2, model: str = "haiku") -> str:
     """The reply rewritten for the ear (kept in the cache: asked once). Model "none": the reply as written."""
     if model == "none":
         return speakable(text)
