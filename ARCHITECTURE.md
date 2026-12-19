@@ -95,9 +95,10 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 
 | Module | Does | Notes |
 |---|---|---|
-| `cli.py` | the command and subcommands, `choose` (a folder, this one by default, or a session id), the session picker (a folder's sessions, or every folder's with `--all`; `-y` or no terminal: the newest), `View` (the banner, events, the switch keys), `run` (the loop: pick → attach → play → maybe pick again), `cmd_engines`, `cmd_voices` (`voices list [ENGINE]`; `play_voices`: `voices --play`, a sample per voice through the deck's audio command, nothing played if one can't be said) | `show_turn` prints turns when the output isn't a terminal |
+| `cli.py` | the command and subcommands, `choose` (a folder, this one by default, or a session id), the session picker (a folder's sessions, or every folder's with `--all`; `-y` or no terminal: the newest), `View` (the banner, events, the switch keys), `run` (the loop: pick → attach → play → maybe pick again), `cmd_engines`, `cmd_voices` (`voices list [ENGINE]`; `pick_voices`: `voices pick`, the choices written with `set_value`; `play_voices`: `voices --play`, a sample per voice through the deck's audio command, nothing played if one can't be said) | `show_turn` prints turns when the output isn't a terminal |
 | `core.py` | `Reader`: attach, turns, prepare, voice, the voicer | segment audio status: none · queued · voicing · ready · failed · silent |
 | `player.py` | `Playback` (one WAV, pause/seek by restarting), `Deck` (the playlist, keys, jobs, prefetch, line states, the bar), `Keys`, `estimate`/`ticker` | copied from Sayit; its backend is `Reader` (`voice`, `audio_path`), not HTTP |
+| `picker.py` | `Menu` (a list's focus and scrolling), `VoicePicker` (each role's voice: keys in, lines out), `Sampler` (a sample voiced and played in the background), `show` (a picker on the alternate screen) | `sayit-session voices pick`; init's voices step (SES-35) |
 | `screen.py` | `TranscriptDeck`: the full-screen frame (`rows`, `window`, `frame`, `draw`) | only changed rows are written; the alternate screen |
 | `transcript/` | `list_sessions`, `find_transcript`, `Transcript` (history, follow) | `last_message.py` is the only code that knows Claude Code's JSONL |
 | `ear.py` | `speakable`, `your_words`, `ask` (`claude -p`), `rewrite` | `SAYIT_SESSION_CLAUDE` names the command |

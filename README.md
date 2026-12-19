@@ -20,6 +20,7 @@ sayit-session settings              # what's in effect, and where each value com
 sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
 sayit-session voices list           # every engine's voices (voices list kokoro: one engine's)
 sayit-session voices --play kokoro:af_bella qwen:Aiden   # hear each say a sample, before choosing
+sayit-session voices pick           # choose each role's voice on a screen: p plays a sample, Enter chooses
 sayit-session set voices.teacher kokoro:af_bella@1.0   # a role's voice: engine:voice@speed
 ```
 
