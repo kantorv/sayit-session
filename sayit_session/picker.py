@@ -186,6 +186,51 @@ class VoicePicker:
         return out
 
 
+class Checklist:
+    """Things to tick (init's engines, SES-35): ↑ ↓ move, space ticks, Enter goes on with what's ticked, q leaves.
+    A row is {"name", "label", "size" (bytes it takes), "note", "ticked", "installed"}; the total of what's ticked
+    and not installed is shown against `free`. `done` is "ok" or "quit" once it's over."""
+
+    HELP = "↑ ↓ move · space tick · Enter install what's ticked · q quit"
+
+    def __init__(self, title: str, rows: list[dict], free: int, human: Callable[[float], str]):
+        self.title, self.rows, self.free, self.human = title, rows, free, human
+        self.menu = Menu(len(rows))
+        self.done = ""
+
+    def chosen(self) -> list[str]:
+        return [r["name"] for r in self.rows if r["ticked"]]
+
+    def needed(self) -> int:
+        return sum(r["size"] for r in self.rows if r["ticked"] and not r["installed"])
+
+    def key(self, k: str):
+        if self.menu.move(k):
+            return
+        if k == "space" and self.rows:
+            row = self.rows[self.menu.focus]
+            row["ticked"] = not row["ticked"]
+        elif k in ("\n", "\r"):
+            self.done = "ok"
+        elif k == "q":
+            self.done = "quit"
+
+    def lines(self, width: int, height: int, paint: Paint) -> list[str]:
+        out = [paint(self.title, "bold") + paint(f"   {self.HELP}", "dim"), ""]
+        for i, r in enumerate(self.rows):
+            box = "[x]" if r["ticked"] else "[ ]"
+            what = ("✓ installed" + (" (ticked: set up again)" if r["ticked"] else "")) if r["installed"] \
+                else r["note"]
+            line = f" {box} {r['label']:62} {self.human(r['size']):>7}   {what}"[:width]
+            out.append(paint(line, "active") if i == self.menu.focus else line)
+        need = self.needed()
+        out.append("")
+        total = f"to install: {self.human(need)} on disk, {self.human(self.free)} free" if need else \
+            "nothing new to install" + (" (Enter: go on to the voices)" if self.chosen() else "")
+        out.append(paint(total, "warn") if need > self.free else paint(total, "dim"))
+        return out[:height]
+
+
 def show(picker, paint: Paint, keys: Keys | None = None):
     """The picker on the alternate screen, fed the terminal's keys, until it's done; drawn again 10 times a second
     (a sample's state changes on its own)."""

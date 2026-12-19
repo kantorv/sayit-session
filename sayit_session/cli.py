@@ -2,6 +2,7 @@
 
     sayit-session [FOLDER | SESSION] [-y | --all] [--you] [--teacher] [--preset NAME] [-v [ROLE=]N] [--model M] [--speed X] [--last]
     sayit-session sessions [-n N] [--here]      the recent sessions
+    sayit-session init [--yes] [--engines E,E]  the first run: checks, engines to install, the voices
     sayit-session engines                       the TTS engines: set up, their device, running
     sayit-session setup [ENGINE] [--models DIR] [--cpu | --gpu]   (no ENGINE: kokoro)
     sayit-session voices list [ENGINE]          the voices of the engines set up (or one engine's)
@@ -303,6 +304,9 @@ def run(a) -> int:
             print(f"sayit-session: no Claude Code session {scope(folder)}" +
                   (" (sayit-session --all: every folder's)" if folder else ""), file=sys.stderr)
             return 2
+    if not installed_engines(values):  # a first run (SES-35)
+        print("sayit-session: no voice engine is set up yet: sayit-session init", file=sys.stderr)
+        return 1
     engines = tts.Engines.for_voices(values)
     reader = Reader(values, engines)
     view = View(reader, engines, values, a.preset)
@@ -403,6 +407,100 @@ def cmd_voices(a) -> int:
     print(paint("hear some: sayit-session voices --play kokoro:af_bella kokoro:bf_emma …; set one: sayit-session set "
                 "voices.teacher kokoro:af_bella@1.0", "dim"))
     return 0
+
+
+def cmd_init(a) -> int:
+    """The first run (SES-35): the machine checked, the engines chosen and installed with progress, then the
+    voices. Run again, it shows what's there and does only what's missing."""
+    terminal = sys.stdin.isatty() and sys.stdout.isatty()
+    g = sm.ensure_global()
+    print(paint("sayit-session init", "bold") + paint(f"   settings: {home_short(str(g))}", "dim"))
+    card, free = setup_mod.gpu(), setup_mod.free_disk()
+    print("\nThis machine:")
+    for c in setup_mod.machine(card, free):
+        print(f"  {paint('✓', 'on') if c['ok'] else paint('✗', 'warn')} {c['what']}"
+              + (paint(f"   {c['detail']}", "dim") if c["detail"] else ""))
+    rows = []
+    for name in tts.KINDS:
+        info, installed = setup_mod.ENGINES[name], setup_mod.status(name)["ready"]
+        good, why = setup_mod.recommend(name, card, free)
+        rows.append({"name": name, "label": f"{info['title']:15} {info['voices']:23} {info['about']}",
+                     "size": int(info["disk"]), "note": why, "installed": installed,
+                     "ticked": good and not installed, "recommended": good})
+    if a.engines:
+        names = [n.strip() for n in a.engines.split(",") if n.strip()]
+        if unknown := [n for n in names if n not in tts.KINDS]:
+            print(f"sayit-session: no engine {unknown[0]!r} (there are: {', '.join(tts.KINDS)})", file=sys.stderr)
+            return 2
+    elif a.yes:
+        names = [r["name"] for r in rows if r["ticked"]]
+    elif terminal:
+        checklist = picker_mod.Checklist("Voice engines", rows, free, setup_mod.human)
+        try:
+            picker_mod.show(checklist, paint)
+        except KeyboardInterrupt:
+            return 130
+        if checklist.done == "quit":
+            print("nothing installed")
+            return 0
+        names = checklist.chosen()
+    else:
+        names = numbered_choice(rows)
+    if names:
+        print()
+        if not shutil.which("uv"):
+            print("sayit-session: uv is needed to install the engines: https://docs.astral.sh/uv/", file=sys.stderr)
+            return 1
+        need = sum(setup_mod.ENGINES[n]["disk"] for n in names if not setup_mod.status(n)["ready"])
+        if need > free:
+            print(f"sayit-session: {', '.join(names)} take {setup_mod.human(need)}; {setup_mod.human(free)} free",
+                  file=sys.stderr)
+            return 1
+    failed = []
+    report = setup_mod.Report()
+    try:
+        for name in names:
+            report(paint(f"{setup_mod.ENGINES[name]['title']}:", "bold"))
+            try:
+                setup_mod.setup(name, None, None, report)
+            except setup_mod.SetupError as e:
+                report(paint(f"  ✗ {e}", "warn"))
+                failed.append(name)
+    except KeyboardInterrupt:
+        report.end()
+        print("\nstopped: sayit-session init again goes on from there")
+        return 130
+    ready = [n for n in tts.KINDS if setup_mod.status(n)["ready"]]
+    if ready and terminal and not a.yes:
+        answer = input("\nChoose the voices now? (a sample plays only when you press p) [Y/n] ").strip().lower()
+        if answer in ("", "y", "yes"):
+            pick_voices()
+    print("\n" + paint("Ready.", "bold") if ready and not failed else "")
+    for name in tts.KINDS:
+        st = setup_mod.status(name)
+        print(f"  {name:8} " + ("set up" + (f" ({st['variant']})" if st.get("variant") else "") if st["ready"]
+                                else ("failed: " if name in failed else "not set up: ") + f"sayit-session setup {name}"))
+    if ready:
+        print("\nthe voices: sayit-session voices pick · the settings: sayit-session settings\n"
+              "then, next to Claude Code: cd ~/your-project && sayit-session")
+    else:
+        print("\nno voice engine is set up yet: sayit-session init (or sayit-session setup kokoro)")
+    return 1 if failed or not ready else 0
+
+
+def numbered_choice(rows: list[dict]) -> list[str]:
+    """Without a terminal for the checkboxes: a number per engine, Enter (or nothing to read) the recommended."""
+    for i, r in enumerate(rows, 1):
+        print(f"  {i}. {r['label']}  {setup_mod.human(r['size'])}  "
+              + ("✓ installed" if r["installed"] else r["note"]))
+    recommended = [r["name"] for r in rows if r["ticked"]]
+    try:
+        answer = input(f"engines to install (numbers, e.g. 1,2; Enter: {','.join(recommended) or 'none'}): ")
+    except EOFError:
+        answer = ""
+    picked = [rows[int(x) - 1]["name"] for x in answer.replace(" ", ",").split(",")
+              if x.strip().isdigit() and 0 < int(x) <= len(rows)]
+    return picked if answer.strip() else recommended
 
 
 def installed_engines(values: dict) -> dict[str, tts.Engine]:
@@ -541,8 +639,8 @@ def cmd_settings(a) -> int:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
-                                epilog="also: sayit-session sessions | engines | setup | voices | settings | set (each "
-                                       "with --help)")
+                                epilog="also: sayit-session init | sessions | engines | setup | voices | settings | "
+                                       "set (each with --help)")
     p.add_argument("session", nargs="?", metavar="FOLDER | SESSION",
                    help="a folder: pick from its sessions (default: this folder; . is this folder too); or a session "
                         "id, or a unique prefix of one")
@@ -578,6 +676,11 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
         g = p.add_mutually_exclusive_group()
         g.add_argument("--gpu", action="store_true", help="the GPU build of onnxruntime (default: when nvidia-smi answers)")
         g.add_argument("--cpu", action="store_true", help="the CPU build")
+    elif name == "init":
+        p.description = ("the first run: this machine checked, the voice engines chosen and installed (with "
+                         "progress), then the voices; run again, it does only what's missing")
+        p.add_argument("--yes", "-y", action="store_true", help="no questions: the recommended engines")
+        p.add_argument("--engines", metavar="NAME,NAME", help="these engines (set up again if they are)")
     elif name == "voices":
         p.description = "the voices of the engines, and samples of them"
         p.add_argument("action", nargs="?", choices=["list", "pick"],
@@ -605,8 +708,8 @@ def cmd_set(a) -> int:
     return 0
 
 
-COMMANDS = {"sessions": cmd_sessions, "engines": cmd_engines, "setup": cmd_setup, "voices": cmd_voices,
-            "settings": cmd_settings, "set": cmd_set}
+COMMANDS = {"sessions": cmd_sessions, "init": cmd_init, "engines": cmd_engines, "setup": cmd_setup,
+            "voices": cmd_voices, "settings": cmd_settings, "set": cmd_set}
 
 
 def main(argv: list[str] | None = None) -> int:
