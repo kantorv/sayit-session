@@ -4,6 +4,14 @@ Hear your own Claude Code session read aloud. Each of Claude's replies is rewrit
 and paths turned into plain spoken sentences) and read as it finishes. Your own messages can be said too, in your
 voice, and a Teacher can point out the mistakes in your English as you work.
 
+Install it from PyPI (Linux, Python 3.11+, [uv](https://docs.astral.sh/uv/); details in [Install](#install)):
+
+```bash
+uv tool install sayit-session && sayit-session init
+```
+
+What it does, command by command:
+
 ```bash
 sayit-session init                  # once: checks this machine, installs the voice engines you tick, then the voices
 sayit-session setup kokoro          # or one engine by hand (setup qwen: Qwen3-TTS 0.6B on the GPU, voices qwen:Ryan …)
@@ -102,39 +110,45 @@ start: `sayit-session set verbosity.teacher 0`.
 
 ## Install
 
-From PyPI, as a tool of its own (it needs nothing but Python 3.11+; each voice engine gets its own environment later):
+### From PyPI
+
+On Linux, with Python 3.11+ and [uv](https://docs.astral.sh/uv/) (no uv yet: `curl -LsSf
+https://astral.sh/uv/install.sh | sh`):
 
 ```bash
-uv tool install sayit-session        # or: pipx install sayit-session
-sayit-session init                   # the voice engines, then the voices
+uv tool install sayit-session && sayit-session init
 ```
 
-Upgrade: `uv tool upgrade sayit-session` (or `pipx upgrade sayit-session`). Releases: [RELEASING.md](RELEASING.md).
+`uv tool install` puts the command in `~/.local/bin` (`uv tool update-shell` adds it to your PATH if it isn't). The
+package itself is standard library only; `pipx install sayit-session` works too, but init still needs uv: each voice
+engine gets its own environment from it.
 
-From the checkout (to work on it): make its environment once, then link the command into a folder on your PATH. The link runs the
-checkout itself, so `git pull` updates it (and `uv pip install --python .venv/bin/python -e .` after a dependency
-changes):
+`sayit-session init` checks this machine (uv, `claude`, an audio command, the GPU, free disk), lists the voice engines
+as checkboxes, ticked as this machine suits (Qwen only with an NVIDIA GPU and the room for it), installs the ones you
+tick with progress bars (a download that stops goes on from there the next time), then offers to choose the voices
+(`sayit-session voices pick`, one engine at a time; a sample plays only when you press space, or with autoplay on).
+Run again, it does only what's missing. `init --yes` takes the recommended engines without a question; `init
+--engines kokoro,qwen` names them. Without a terminal it asks for numbers. Kokoro takes about 500 MB, Qwen about
+9 GB (its model and torch).
+
+Upgrade: `uv tool upgrade sayit-session` (or `pipx upgrade sayit-session`); a running sayit-session keeps the code it
+started with: quit it (`q`) and start it again. Releases: [RELEASING.md](RELEASING.md).
+
+Uninstall: `uv tool uninstall sayit-session`. The engines, recordings and session records stay in
+`~/.local/share/sayit-session`, the settings in `~/.config/sayit-session`: remove those folders to remove them too.
+
+### From the checkout (to work on it)
+
+Make its environment once, then link the command into a folder on your PATH. The link runs the checkout itself, so
+`git pull` updates it (and `uv pip install --python .venv/bin/python -e .` after a dependency changes):
 
 ```bash
+git clone git@github.com:kantorv/sayit-session.git ~/projects/sayit/sayit-session
 cd ~/projects/sayit/sayit-session
 uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -e '.[dev]'
 ln -s "$PWD/.venv/bin/sayit-session" ~/.local/bin/sayit-session
-```
-
-A running sayit-session keeps the code it started with: quit it (`q`) and start it again after an update.
-
-Then, once:
-
-```bash
 sayit-session init
 ```
-
-It checks this machine (uv, `claude`, an audio command, the GPU, free disk), lists the voice engines as checkboxes,
-ticked as this machine suits (Qwen only with an NVIDIA GPU and the room for it), installs the ones you tick with
-progress bars (a download that stops goes on from there the next time), then offers to choose the voices
-(`sayit-session voices pick`, one engine at a time; a sample plays only when you press space, or with autoplay on). Run again, it does only what's missing.
-`init --yes` takes the recommended engines without a question; `init --engines kokoro,qwen` names them. Without a
-terminal it asks for numbers.
 
 ## Needs
 
