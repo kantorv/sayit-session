@@ -41,7 +41,8 @@ A turn is said in this order:
 | Shape | One process: engine, session, player in one terminal; no HTTP API; c switches the session |
 | Repository | Local git only for now; GitHub and a PyPI name later |
 | The engine | Its own setup (`sayit-session setup`): its own Kokoro environment and files, reusing files already on the machine |
-| Engines (2026-12-19, SES-31) | More than one TTS engine (Qwen next): each a service of its own, in its own environment, speaking Kokoro's protocol (`/health`, `/options`, `/speak`); a voice names its engine (`kokoro:af_bella@1.0`, a bare name refused); `[engines.NAME]` per engine; only the engines the voices use are started; a voice or speed the engine can't do fails it at start |
+| Engines (2026-12-19, SES-31) | More than one TTS engine: each a service of its own, in its own environment, speaking Kokoro's protocol (`/health`, `/options`, `/speak`); a voice names its engine (`kokoro:af_bella@1.0`, a bare name refused); `[engines.NAME]` per engine; only the engines the voices use are started; a voice or speed the engine can't do fails it at start |
+| Qwen (2026-12-19, SES-33) | The second engine, local (the user's choice over the cloud API): Qwen3-TTS-12Hz-0.6B-CustomVoice on the GPU (fits an 8 GB laptop GPU beside Kokoro; the 1.7B would be tight), its 9 built-in speakers as the voices (Ryan, Aiden: English); its own Python 3.12 with qwen-tts and torch; no speed of its own, so the service time-stretches (WSOLA, pitch kept) |
 | Settings | One global file; `--preset FILE` (or a name in the presets folder) laid over it |
 | Verbosity (2026-12-14, SES-28) | Sayit's scale for the Reader and the Teacher: 0 the fewest words (still correct sentences), 1 brief, 2 as now, 3 more descriptive; the Reader's 1 to 5 moved onto it; `sayit-session set` writes a setting. No compatibility with old schemes while we're the only user (2026-12-19, SES-34): an old `[read] verbosity` is an unknown setting |
 

@@ -104,6 +104,7 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `teacher.py` | `check`, `parse`, `settle` | |
 | `tts.py` | `Engine` (start, health, options, voices, problem, synthesize), its kinds in `KINDS` (`Kokoro`: `launch`, `auto_device`), `Engines` (a session's, by name), `Spec` (engine:voice@speed), WAV helpers | every engine's service speaks the same protocol: `GET /health`, `/options`, `POST /speak` |
 | `kokoro/kokoro_service.py` | the Kokoro service | run by its own Python; imports nothing of ours |
+| `qwen/qwen_service.py` | the Qwen service: Qwen3-TTS 0.6B CustomVoice, `stretch` (WSOLA) for the speed | run by its own Python (qwen-tts, torch); imports nothing of ours |
 | `setup.py` | per engine (`SETUPS`, `STATUS`): model files (linked or downloaded, checksums), the environment (uv), a test sentence | |
 | `settings.py` | defaults, the global file, presets, flags; types checked (a voice parsed as `engine:voice@speed`); names of two or three parts (`engines.kokoro.port`: `get`, `put`, `flat`); `set_value` (`sayit-session set`), comments kept | |
 | `paths.py` | every folder, each movable by a variable | |
@@ -117,6 +118,8 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 |---|---|
 | `models/kokoro/` | `kokoro-v1.0.onnx`, `voices-v1.0.bin` (hard links to files already on the machine when setup found them) |
 | `runtime/kokoro/` | Kokoro's Python environment; `variant.txt`: cpu or gpu |
+| `models/qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/` | Qwen's model, from Hugging Face (setup qwen) |
+| `runtime/qwen/` | Qwen's Python 3.12 environment (qwen-tts, torch); `variant.txt`: cpu or gpu |
 | `cache/audio/<key>.wav` | every recording, by (engine, voice, speed, text) |
 | `cache/rewrites/<key>.txt` | the rewrites for the ear |
 | `cache/teacher/<key>.json` | the Teacher's verdicts (before `settle`) |
@@ -187,5 +190,5 @@ text (`TranscriptDeck.frame`).
 | keys | `player.Deck.key`, `cli.View.on_key`; the help in `cli.KEYS_HELP`, the hints, README |
 | the screen | `screen.py` (rows, frame), `cli.View.lines` (the banner), `player.Deck.status_line` |
 | a setting | `settings.DEFAULTS`, `TYPES`, `GLOBAL_TEXT`, `check_value`; DESIGN.md §4 |
-| the voice engine | `tts.Kokoro`, `kokoro/`, `setup.py` |
+| the voice engine | `tts.Kokoro`, `kokoro/`, `tts.Qwen`, `qwen/`, `setup.py` |
 | another engine | a service speaking the protocol (`<name>/<name>_service.py`, imports nothing of ours), a kind in `tts.KINDS` (`launch`), its setup in `setup.SETUPS`/`STATUS`, `[engines.<name>]` in `settings.DEFAULTS`/`TYPES`/`GLOBAL_TEXT` |
