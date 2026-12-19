@@ -25,7 +25,12 @@ numpy; they pass in Qwen's own environment).
 (PR #7), both done; the worktree and their local branches removed. Seen once: `tests/test_screen.py::
 test_frame_lights_the_line_playing` fails now and then (a timing flake, older than these).
 
-**Waiting on the user:** choosing a teacher voice (`af_bella` was the first idea): `sayit-session voices pick` (or
+**Then (2026-12-19, night):** SES-37 (voices pick: one engine at a time, a clearer screen) and SES-38 (PyPI
+`sayit-session`, Sayit's release workflows; RELEASING.md) merged and done. The user set up PyPI's pending publisher
+and GitHub's Actions settings. CI runs on every push: `development` gets a `chore(dev): X.Y.Z-dev.N` commit each
+time (pull before pushing). No release yet: the first, v0.1.0, is Actions → Cut release, on the user's word.
+
+**Waiting on the user:** the first release (v0.1.0); choosing a teacher voice (`af_bella` was the first idea): `sayit-session voices pick` (or
 `voices --play kokoro:af_bella qwen:Aiden …`, then `set voices.teacher …`). Offered: `setup kokoro` again would
 switch Kokoro to the GPU build (SES-12; 2 s of speech in 0.1 s here). A stacked set of pull requests: merge
 with a merge commit and delete each branch after merging, or the next one merges into it (what happened with #2–#4).
