@@ -1,0 +1,68 @@
+name: Tests
+
+# From Sayit's tests.yml (~/projects/aiengtrainer, AET-57, itself adapted from cedit), SES-38. The Python floor in
+# pyproject.toml (requires-python) and this matrix move together: claiming a version nothing runs is how a user
+# installs a package pip calls compatible and hits an error.
+
+on:
+  push:
+    branches: [development, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    name: pytest (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.advisory || false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        include:
+          - python-version: "3.15"
+            advisory: true          # a preview: its failure is a warning, not a red build
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          allow-prereleases: true
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the package with its test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+          python --version
+          python -m pip freeze
+
+      # No GPU, no engine, no network, no real model: claude and the engines are faked (CLAUDE.md).
+      - name: Run the test suite
+        run: python -m pytest -v
+
+      - name: Build the distribution and check the command runs from it
+        run: |
+          python -m pip install build
+          rm -rf dist
+          python -m build
+          python -m venv /tmp/installed
+          /tmp/installed/bin/python -m pip install dist/*.whl
+          cd /tmp
+          export SAYIT_SESSION_CONFIG=/tmp/ses-config SAYIT_SESSION_DATA=/tmp/ses-data SAYIT_SESSION_CLAUDE_PROJECTS=/tmp/ses-projects
+          /tmp/installed/bin/sayit-session --help
+          /tmp/installed/bin/sayit-session --version
+          /tmp/installed/bin/sayit-session settings
+          /tmp/installed/bin/sayit-session engines
+          # the installed package carries its own files: the models' instructions, both engines' services
+          /tmp/installed/bin/python -c "import sayit_session; from pathlib import Path; p = Path(sayit_session.__file__).parent; assert all((p / f).is_file() for f in ('prompts/reader.md', 'prompts/teacher.md', 'kokoro/kokoro_service.py', 'kokoro/requirements-cpu.txt', 'kokoro/requirements-gpu.txt', 'qwen/qwen_service.py', 'qwen/requirements.txt')); assert sayit_session.__version__ not in ('', '0+unknown'), sayit_session.__version__"
