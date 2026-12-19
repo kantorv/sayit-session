@@ -24,7 +24,7 @@ playing lit and its words running as they're said. Nothing in Claude Code is tou
 | What | Runs as | Does |
 |---|---|---|
 | `sayit-session` | your Python (3.11+, standard library only) | everything below, in one process |
-| Kokoro service | child process: `<data>/runtime/kokoro/bin/python kokoro/kokoro_service.py --port 31632` | holds the voice model warm; `POST /speak` → WAV. Started at launch (or one already on the port is used), stopped at quit |
+| an engine's service (Kokoro) | child process, one per engine the voices use: `<data>/runtime/kokoro/bin/python kokoro/kokoro_service.py --port 31632` | holds the voice model warm; `POST /speak` → WAV. Started at launch (or one already on the port is used), stopped at quit |
 | `claude -p --model haiku` | a short child process per question, no tools, no session kept, in the temp folder | the rewrite for the ear, the Teacher's verdict |
 | the audio command | a child process per recording played | plays one WAV; pausing kills it and resuming starts it from the position |
 
@@ -33,7 +33,7 @@ Inside the process:
 | Thread | In | Does |
 |---|---|---|
 | main | `player.Deck.run` | reads keys, applies events, moves through the playlist, draws the screen (10 a second) |
-| engine start | `cli.run` | `Kokoro.start()`, then an `_engine` event |
+| engine start | `cli.run` | `Engines.start()` (a thread per engine, then each voice checked against its engine), then an `_engine` event |
 | follower | `transcript.Transcript.start` | `last_message.follow` on the file; each finished turn → `Reader.on_record` (which prepares it here, so a slow model delays only new turns) |
 | Teacher | `core.Reader._prepare` | the Teacher's question, side by side with the rewrite |
 | voicer | `core.Reader._voicer` | voices new turns' lines in order; a long line in parts, first sentence first |
@@ -102,10 +102,10 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `transcript/` | `list_sessions`, `find_transcript`, `Transcript` (history, follow) | `last_message.py` is the only code that knows Claude Code's JSONL |
 | `ear.py` | `speakable`, `your_words`, `ask` (`claude -p`), `rewrite` | `SAYIT_SESSION_CLAUDE` names the command |
 | `teacher.py` | `check`, `parse`, `settle` | |
-| `tts.py` | `Kokoro` (start, health, synthesize, voices), `Spec`, WAV helpers | the service's protocol: `GET /health`, `/options`, `POST /speak` |
+| `tts.py` | `Engine` (start, health, options, voices, problem, synthesize), its kinds in `KINDS` (`Kokoro`: `launch`, `auto_device`), `Engines` (a session's, by name), `Spec` (engine:voice@speed), WAV helpers | every engine's service speaks the same protocol: `GET /health`, `/options`, `POST /speak` |
 | `kokoro/kokoro_service.py` | the Kokoro service | run by its own Python; imports nothing of ours |
-| `setup.py` | model files (linked or downloaded, checksums), the environment (uv), a test sentence | |
-| `settings.py` | defaults, the global file, presets, flags; types checked; `set_value` (`sayit-session set`), comments kept | |
+| `setup.py` | per engine (`SETUPS`, `STATUS`): model files (linked or downloaded, checksums), the environment (uv), a test sentence | |
+| `settings.py` | defaults, the global file, presets, flags; types checked (a voice parsed as `engine:voice@speed`); names of two or three parts (`engines.kokoro.port`: `get`, `put`, `flat`); `set_value` (`sayit-session set`), comments kept | |
 | `paths.py` | every folder, each movable by a variable | |
 | `prompts/` | `reader.md` (the rewrite, verbosity 0–3, from Sayit), `teacher.md` (the rubric; `<verbosity>` 0–3: how long it talks) | package data |
 
@@ -117,11 +117,11 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 |---|---|
 | `models/kokoro/` | `kokoro-v1.0.onnx`, `voices-v1.0.bin` (hard links to files already on the machine when setup found them) |
 | `runtime/kokoro/` | Kokoro's Python environment; `variant.txt`: cpu or gpu |
-| `cache/audio/<key>.wav` | every recording, by (voice, speed, text) |
+| `cache/audio/<key>.wav` | every recording, by (engine, voice, speed, text) |
 | `cache/rewrites/<key>.txt` | the rewrites for the ear |
 | `cache/teacher/<key>.json` | the Teacher's verdicts (before `settle`) |
 | `sessions/<session id>.jsonl` | what was done for each turn of a session: its rewrite (with the model and verbosity) and the Teacher's verdict (with its model and verbosity); a line per prepared turn, the last one wins (`core.SessionStore`) |
-| `logs/kokoro.log` | the service's output |
+| `logs/<engine>.log` | an engine's service's output (`kokoro.log`) |
 
 Nothing is ever deleted yet (KANBAN: a wipe command). The turns themselves aren't stored: the transcript is the
 record, read again at each attach; `sessions/` keeps only what preparing them found.
@@ -171,8 +171,8 @@ settings`). Variables: `SAYIT_SESSION_CONFIG`, `SAYIT_SESSION_DATA`, `SAYIT_SESS
 
 `.venv/bin/pytest`, about 2.5 s, no GPU, no network, no real model. `tests/conftest.py` moves every folder into the
 test's tmp path and fakes: a transcript writer (`Transcript.turn`), a `claude` script (the Teacher's verdicts from a
-JSON file, the rewrite as "For the ear: …", a log of calls, a switch to fail), an engine (`FakeEngine`), a Kokoro HTTP
-service (`FakeKokoro`). The deck is driven without a terminal (`NoKeys`, `status=False`) and frames are checked as
+JSON file, the rewrite as "For the ear: …", a log of calls, a switch to fail), an engine (`FakeEngine`), an engine's HTTP
+service (`FakeKokoro`, its voices and speed range settable). The deck is driven without a terminal (`NoKeys`, `status=False`) and frames are checked as
 text (`TranscriptDeck.frame`).
 
 ## 10. Where to change what
@@ -188,3 +188,4 @@ text (`TranscriptDeck.frame`).
 | the screen | `screen.py` (rows, frame), `cli.View.lines` (the banner), `player.Deck.status_line` |
 | a setting | `settings.DEFAULTS`, `TYPES`, `GLOBAL_TEXT`, `check_value`; DESIGN.md §4 |
 | the voice engine | `tts.Kokoro`, `kokoro/`, `setup.py` |
+| another engine | a service speaking the protocol (`<name>/<name>_service.py`, imports nothing of ours), a kind in `tts.KINDS` (`launch`), its setup in `setup.SETUPS`/`STATUS`, `[engines.<name>]` in `settings.DEFAULTS`/`TYPES`/`GLOBAL_TEXT` |

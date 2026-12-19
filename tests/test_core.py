@@ -243,3 +243,12 @@ def test_switching_the_teacher_on_later_asks_it_then(session, engine, claude):
     assert not turn["prepared"] and turn["segments"][1]["rewritten"]
     teach.prepare(turn)
     assert [c["teacher"] for c in claude.calls()] == [False, True]  # the rewrite once; the Teacher when it was on
+
+
+def test_a_recording_is_named_by_its_engine():
+    """The engine is part of a recording's name: another engine's never plays; kokoro's names are as before."""
+    import hashlib
+    from sayit_session import core, tts
+    kokoro = core.audio_key("Hi.", tts.Spec("kokoro", "af_heart", 1.0))
+    assert kokoro == hashlib.sha256("kokoro\0af_heart\x001\0Hi.".encode()).hexdigest()[:20]
+    assert core.audio_key("Hi.", tts.Spec("qwen", "af_heart", 1.0)) != kokoro

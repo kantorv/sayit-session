@@ -7,6 +7,9 @@ VALUE` writes one into the global file, keeping the rest of it (comments too).
 
 How much each role says (SES-28, the scale of Sayit's AET-101): [verbosity] reader and teacher, 0 the fewest words, 1
 brief, 2 as described (the default), 3 more descriptive.
+
+The voices name their engine (SES-31): [voices] reader = "kokoro:af_heart@1.0"; each engine has its own section,
+[engines.kokoro] (port, device, models), so a setting's name can have three parts: engines.kokoro.port.
 """
 from __future__ import annotations
 
@@ -15,15 +18,15 @@ import re
 import tomllib
 from pathlib import Path
 
-from . import paths
+from . import paths, tts
 
 DEFAULTS: dict[str, dict] = {
     "read": {"model": "haiku"},
     "verbosity": {"reader": 2, "teacher": 2},
     "roles": {"you": False, "teacher": False},
     "teacher": {"model": "haiku"},
-    "voices": {"reader": "af_heart@1.0", "you": "am_michael@0.9", "teacher": "bf_emma@1.0"},
-    "engine": {"port": 31632, "device": "auto", "models": ""},
+    "voices": {"reader": "kokoro:af_heart@1.0", "you": "kokoro:am_michael@0.9", "teacher": "kokoro:bf_emma@1.0"},
+    "engines": {"kokoro": {"port": 31632, "device": "auto", "models": ""}},
     "player": {"speed": 1.0, "audio": ""},
 }
 
@@ -46,13 +49,13 @@ teacher = false          # the Teacher: your English corrected when it's worth i
 [teacher]
 model = "haiku"          # the model that judges your English
 
-[voices]                 # Kokoro voices as voice@speed (sayit-session voices lists them)
-reader  = "af_heart@1.0"
-you     = "am_michael@0.9"
-teacher = "bf_emma@1.0"
+[voices]                 # engine:voice@speed (sayit-session voices lists them); roles may use different engines
+reader  = "kokoro:af_heart@1.0"
+you     = "kokoro:am_michael@0.9"
+teacher = "kokoro:bf_emma@1.0"
 
-[engine]
-port = 31632             # the Kokoro service's port (one already answering there is used as it is)
+[engines.kokoro]         # Kokoro, a service of its own (sayit-session engines; sayit-session setup kokoro)
+port = 31632             # its port (a service already answering there is used as it is)
 device = "auto"          # auto (the GPU when setup installed the GPU build) | cpu | cuda
 models = ""              # a folder with kokoro-v1.0.onnx and voices-v1.0.bin (default: what setup fetched)
 
@@ -62,8 +65,8 @@ audio = ""               # the command that plays a WAV, e.g. "paplay" (default:
 """
 
 TYPES = {"read.model": str, "verbosity.reader": int, "verbosity.teacher": int, "roles.you": bool, "roles.teacher": bool, "teacher.model": str,
-         "voices.reader": str, "voices.you": str, "voices.teacher": str, "engine.port": int, "engine.device": str,
-         "engine.models": str, "player.speed": float, "player.audio": str}
+         "voices.reader": str, "voices.you": str, "voices.teacher": str, "engines.kokoro.port": int,
+         "engines.kokoro.device": str, "engines.kokoro.models": str, "player.speed": float, "player.audio": str}
 VERBOSITY = (0, 3)
 
 
@@ -110,22 +113,52 @@ def check_value(key: str, value):
                             f"not {value}")
     if key == "player.speed" and not 0.5 <= value <= 2.0:
         raise SettingsError(f"player.speed goes from 0.5 to 2.0, not {value}")
-    if key == "engine.device" and value not in ("auto", "cpu", "cuda"):
-        raise SettingsError(f"engine.device is auto, cpu or cuda, not {value!r}")
+    if key.startswith("engines.") and key.endswith(".device") and value not in ("auto", "cpu", "cuda"):
+        raise SettingsError(f"{key} is auto, cpu or cuda, not {value!r}")
+    if key.startswith("voices."):
+        try:
+            tts.parse_spec(value)
+        except ValueError as e:
+            raise SettingsError(f"{key}: {e}") from None
     return value
 
 
+def get(values: dict, key: str):
+    """A value by its full name (engines.kokoro.port)."""
+    *sections, name = key.split(".")
+    for s in sections:
+        values = values[s]
+    return values[name]
+
+
+def put(values: dict, key: str, value):
+    *sections, name = key.split(".")
+    for s in sections:
+        values = values.setdefault(s, {})
+    values[name] = value
+
+
+def flat(data: dict, prefix: str = "") -> list[tuple[str, object]]:
+    """A file's settings as (full name, value): sections in sections ([engines.kokoro]) give three-part names."""
+    out = []
+    for key, value in data.items():
+        full = f"{prefix}{key}"
+        if isinstance(value, dict):
+            out += flat(value, full + ".")
+        elif not prefix:
+            raise SettingsError(f"{key} should be a [{key}] section")
+        else:
+            out.append((full, value))
+    return out
+
+
 def lay(values: dict, sources: dict, data: dict, source: str):
-    for section, body in data.items():
-        if not isinstance(body, dict):
-            raise SettingsError(f"{source}: {section} should be a [{section}] section")
-        for key, value in body.items():
-            full = f"{section}.{key}"
-            try:
-                values.setdefault(section, {})[key] = check_value(full, value)
-            except SettingsError as e:
-                raise SettingsError(f"{source}: {e}") from None
+    try:
+        for full, value in flat(data):
+            put(values, full, check_value(full, value))
             sources[full] = source
+    except SettingsError as e:
+        raise SettingsError(f"{source}: {e}") from None
 
 
 def resolve(preset: str | None = None, overrides: dict | None = None) -> tuple[dict, dict]:
@@ -138,8 +171,7 @@ def resolve(preset: str | None = None, overrides: dict | None = None) -> tuple[d
         p = preset_path(preset)
         lay(values, sources, read_file(p), str(p))
     for full, value in (overrides or {}).items():
-        section, _, key = full.partition(".")
-        values[section][key] = check_value(full, value)
+        put(values, full, check_value(full, value))
         sources[full] = "flag"
     return values, sources
 
@@ -187,7 +219,7 @@ def set_value(key: str, text: str, p: Path | None = None):
     Returns the typed value."""
     value = parse_value(key, text)
     p = p or ensure_global()
-    section, _, name = key.partition(".")
+    section, _, name = key.rpartition(".")
     lines = p.read_text().splitlines()
     header = re.compile(r"^\s*\[\s*([^\]]+?)\s*\]\s*(#.*)?$")
 

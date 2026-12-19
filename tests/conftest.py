@@ -156,10 +156,10 @@ def engine():
 
 
 class FakeKokoro:
-    """A Kokoro service speaking its protocol (GET /health, /options; POST /speak), on a free port."""
+    """A Kokoro service (any engine's: they all speak it) speaking the protocol (GET /health, /options; POST /speak), on a free port."""
 
-    def __init__(self):
-        self.requests = []
+    def __init__(self, voices=("af_heart", "bf_emma"), speeds=(0.5, 2.0)):
+        self.requests, self.voices, self.speeds = [], list(voices), list(speeds)
         svc = self
 
         class H(BaseHTTPRequestHandler):
@@ -178,7 +178,8 @@ class FakeKokoro:
                 if self.path == "/health":
                     return self.reply(200, {"ok": True, "device": "cpu"})
                 if self.path == "/options":
-                    return self.reply(200, {"voices": [{"id": "af_heart", "lang": "en-us", "gender": "female"}]})
+                    return self.reply(200, {"voices": [{"id": v, "lang": "en-us", "gender": "female"}
+                                                       for v in svc.voices], "ranges": {"speed": svc.speeds}})
                 self.reply(404, {"error": "no"})
 
             def do_POST(self):

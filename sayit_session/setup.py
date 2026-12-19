@@ -1,4 +1,7 @@
-"""sayit-session setup: Kokoro's model files and its own Python environment, in the data folder, then a test sentence.
+"""sayit-session setup [ENGINE]: an engine's model files and its own Python environment, in the data folder, then a
+test sentence. ENGINE is one of tts.KINDS (none: kokoro); SETUPS says how each is set up, `status` what's there.
+
+Kokoro:
 
     <data>/models/kokoro/    kokoro-v1.0.onnx, voices-v1.0.bin (linked from a folder that has them, else downloaded,
                              checksums checked)
@@ -100,7 +103,7 @@ def download(name: str, dest: Path, say: Say):
 
 
 def model_files(given: Path | None, say: Say) -> Path:
-    folder = paths.models_dir()
+    folder = paths.models_dir("kokoro")
     for name in FILES:
         dest = folder / name
         if good(dest):
@@ -138,7 +141,7 @@ def environment(variant: str, say: Say) -> Path:
     uv = shutil.which("uv")
     if not uv:
         raise SetupError("uv not found: it makes Kokoro's environment; install it: https://docs.astral.sh/uv/")
-    folder, python = paths.runtime_dir(), paths.runtime_python()
+    folder, python = paths.runtime_dir("kokoro"), paths.runtime_python("kokoro")
     if not python.exists():
         say(f"  making its environment: {folder} (Python {PYTHON})")
         run([uv, "venv", "--python", PYTHON, str(folder)])
@@ -155,36 +158,54 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def test(device: str) -> str:
-    k = tts.Kokoro(free_port(), device)
+def test(engine: tts.Engine, voice: str) -> str:
+    """A sentence said by the engine, on a free port: how long it took."""
     try:
-        if not k.start():
-            raise SetupError(k.reason)
+        if not engine.start():
+            raise SetupError(engine.reason)
         t = time.monotonic()
-        wav = k.synthesize("This is sayit-session's test sentence.", tts.Spec("af_heart"))
-        return f"{tts.wav_length(wav)} s of speech in {time.monotonic() - t:.1f} s on {k.info.get('device', device)}"
+        wav = engine.synthesize("This is sayit-session's test sentence.", tts.Spec(engine.name, voice))
+        return (f"{tts.wav_length(wav)} s of speech in {time.monotonic() - t:.1f} s on "
+                f"{engine.info.get('device', engine.device)}")
     finally:
-        k.stop()
+        engine.stop()
 
 
-def setup(models: Path | None = None, variant: str | None = None, say: Say = print):
+def setup_kokoro(models: Path | None, variant: str | None, say: Say):
     variant = variant or ("gpu" if nvidia() else "cpu")
     say("Kokoro's files:")
     model_files(models, say)
     say("Kokoro's environment:")
     environment(variant, say)
     say("a test sentence:")
-    say("  " + test("cuda" if variant == "gpu" else "cpu"))
-    say("ready: sayit-session (or sayit-session SESSION)")
+    device = "cuda" if variant == "gpu" else "cpu"
+    say("  " + test(tts.Kokoro({"port": free_port(), "device": device}), "af_heart"))
 
 
-def status() -> dict:
-    folder = paths.models_dir()
-    return {"models": str(folder), "missing": tts.missing_files(folder),
-            "python": str(paths.runtime_python()) if paths.runtime_python().exists() else "",
-            "variant": (paths.runtime_dir() / "variant.txt").read_text().strip()
-            if (paths.runtime_dir() / "variant.txt").exists() else ""}
+def kokoro_status() -> dict:
+    folder, python = paths.models_dir("kokoro"), paths.runtime_python("kokoro")
+    variant = paths.runtime_dir("kokoro") / "variant.txt"
+    missing = tts.missing_files(folder)
+    return {"ready": python.exists() and not missing, "models": str(folder), "missing": missing,
+            "python": str(python) if python.exists() else "",
+            "variant": variant.read_text().strip() if variant.exists() else ""}
+
+
+SETUPS: dict[str, Callable[[Path | None, str | None, Say], object]] = {"kokoro": setup_kokoro}
+STATUS: dict[str, Callable[[], dict]] = {"kokoro": kokoro_status}
+
+
+def setup(engine: str = "kokoro", models: Path | None = None, variant: str | None = None, say: Say = print):
+    if engine not in SETUPS:
+        raise SetupError(f"no engine {engine!r} (there are: {', '.join(SETUPS)})")
+    SETUPS[engine](models, variant, say)
+    say(f"ready: a voice {engine}:VOICE in [voices] (sayit-session voices lists them), then sayit-session")
+
+
+def status(engine: str = "kokoro") -> dict:
+    """What's on disk for the engine: {"ready": set up, "variant": cpu or gpu, ...}."""
+    return STATUS[engine]()
 
 
 if __name__ == "__main__":
-    print(json.dumps(status(), indent=2))
+    print(json.dumps({name: status(name) for name in STATUS}, indent=2))

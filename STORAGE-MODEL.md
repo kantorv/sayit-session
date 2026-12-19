@@ -21,14 +21,14 @@ Parts and speeds: several records for one line · 5 The session record · 6 What
 
 ```
 <data>/
-├── models/kokoro/          kokoro-v1.0.onnx, voices-v1.0.bin              setup        354 MB (hard links here)
-├── runtime/kokoro/         Kokoro's Python environment, variant.txt        setup        153 MB
+├── models/<engine>/        kokoro/: kokoro-v1.0.onnx, voices-v1.0.bin      setup        354 MB (hard links here)
+├── runtime/<engine>/       each engine's Python environment (kokoro/)      setup        153 MB (Kokoro's)
 ├── cache/
 │   ├── audio/<key>.wav     every recording                                 voicing      429 MB after one day
 │   ├── rewrites/<key>.txt  replies rewritten for the ear                   the model    116 kB
 │   └── teacher/<key>.json  the Teacher's verdicts                          the model    200 kB
 ├── sessions/<id>.jsonl     what preparing found, per session               preparing    a few kB each
-└── logs/kokoro.log         the Kokoro service's output                     Kokoro       grows slowly
+└── logs/<engine>.log       each engine's service's output (kokoro.log)     the engine   grows slowly
 ```
 
 Sizes measured on the development machine on 2026-12-11, after a day of use on one long session.
@@ -57,11 +57,12 @@ side: a file doesn't know who uses it (section 7).
 ## 3. Recordings: one key per voice, speed and text
 
 ```python
-audio_key(text, spec) = sha256(f"kokoro\0{spec.voice}\0{spec.speed:g}\0{text}").hexdigest()[:20]
+audio_key(text, spec) = sha256(f"{spec.engine}\0{spec.voice}\0{spec.speed:g}\0{text}").hexdigest()[:20]
 ```
 
-- **The voice and speed** come from the settings (`[voices] reader = "af_heart@1.0"`, `you = "am_michael@0.9"`,
-  `teacher = "bf_emma@1.0"`; Corrected speaks in You's voice). Changing a voice or its speed in the settings makes
+- **The engine, voice and speed** come from the settings (`[voices] reader = "kokoro:af_heart@1.0"`, `you =
+  "kokoro:am_michael@0.9"`, `teacher = "kokoro:bf_emma@1.0"`; Corrected speaks in You's voice). Another engine's
+  recording of the same words is another key (SES-31; Kokoro's keys are the ones it had before). Changing a voice or its speed in the settings makes
   new keys: the old recordings stay, unused.
 - **The text** is what's said: the rewrite for a reply, your words without `[quote]`/`[code]` for You, the
   Teacher's words. A new rewrite (another verbosity, another model) makes new keys too.
