@@ -23,7 +23,7 @@ committed: update it when the work stops.
   (`sayit-session setup`), as a process (`kokoro/kokoro_service.py`, imports nothing of ours).
 - ARCHITECTURE.md describes the code: a change to how it works updates it.
 - One process: `cli.py` (the command, the picker, the banner), `core.py` (turns, preparing, voicing), `player.py`
-  (the deck), `screen.py` (the transcript view), `picker.py` (choosing on a screen: the voices), `transcript/` (the only code that knows Claude Code's transcript format: `last_message.py`),
+  (the deck), `screen.py` (the transcript view), `picker.py` (choosing on a screen: the voices, init's engines), `transcript/` (the only code that knows Claude Code's transcript format: `last_message.py`),
   `ear.py` (cleanup, `claude -p`, the rewrite), `teacher.py`, `tts.py` (Kokoro), `setup.py`, `settings.py`,
   `paths.py`.
 - The models' instructions are `prompts/reader.md` and `prompts/teacher.md`. Your own words are never given to the

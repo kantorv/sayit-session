@@ -1,5 +1,6 @@
 """The command: the session list, the picker, the settings view, the banner, the engines over HTTP, and setup's files."""
 import copy
+import io
 import os
 
 import pytest
@@ -88,12 +89,12 @@ def test_setup_links_good_files_and_refuses_others(tmp_path, monkeypatch):
     for name in setup.FILES:
         (src / name).write_bytes(b"x")
     monkeypatch.setattr(setup, "FILES", {n: {"size": 1, "sha256": setup.sha256(src / n)} for n in setup.FILES})
-    folder = setup.model_files(src, lambda s: None)
+    folder = setup.model_files(src, setup.Report(io.StringIO()))
     assert folder == paths.models_dir("kokoro") and tts.missing_files(folder) == []
     (src / "voices-v1.0.bin").write_bytes(b"y")
     (folder / "voices-v1.0.bin").unlink()
     with pytest.raises(setup.SetupError, match="not the expected file"):
-        setup.model_files(src, lambda s: None)
+        setup.model_files(src, setup.Report(io.StringIO()))
 
 
 def test_set_writes_the_global_file(capsys):

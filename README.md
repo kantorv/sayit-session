@@ -5,8 +5,8 @@ and paths turned into plain spoken sentences) and read as it finishes. Your own 
 voice, and a Teacher can point out the mistakes in your English as you work.
 
 ```bash
-sayit-session setup                 # once: Kokoro's files and its own Python environment, then a test sentence
-sayit-session setup qwen            # optional: Qwen3-TTS (0.6B, on the GPU) as a second engine, its voices qwen:Ryan …
+sayit-session init                  # once: checks this machine, installs the voice engines you tick, then the voices
+sayit-session setup kokoro          # or one engine by hand (setup qwen: Qwen3-TTS 0.6B on the GPU, voices qwen:Ryan …)
 sayit-session engines               # the voice engines: set up or not, their device, running or not
 sayit-session                       # pick one of this folder's sessions (Enter: the newest), then listen
 sayit-session ~/projects/whatever   # pick one of that folder's sessions
@@ -114,10 +114,23 @@ ln -s "$PWD/.venv/bin/sayit-session" ~/.local/bin/sayit-session
 
 A running sayit-session keeps the code it started with: quit it (`q`) and start it again after an update.
 
+Then, once:
+
+```bash
+sayit-session init
+```
+
+It checks this machine (uv, `claude`, an audio command, the GPU, free disk), lists the voice engines as checkboxes,
+ticked as this machine suits (Qwen only with an NVIDIA GPU and the room for it), installs the ones you tick with
+progress bars (a download that stops goes on from there the next time), then offers to choose the voices
+(`sayit-session voices pick`; a sample plays only when you press p). Run again, it does only what's missing.
+`init --yes` takes the recommended engines without a question; `init --engines kokoro,qwen` names them. Without a
+terminal it asks for numbers.
+
 ## Needs
 
 Python 3.11+ (standard library only), Claude Code (`claude`, logged in: the rewrite and the Teacher are `claude -p
---model haiku`), `uv` (setup makes Kokoro's environment with it), and `pw-play`, `paplay` or `aplay`.
+--model haiku`), `uv` (init and setup make each engine's environment with it), and `pw-play`, `paplay` or `aplay`.
 
 ## Settings
 
