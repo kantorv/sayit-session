@@ -30,8 +30,10 @@ A hotfix: a `hotfix/<slug>` branch off `main`, a PR into `main`; merging it rele
 
 ## Set up once
 
-- **GitHub**, Settings → Actions → General: *Workflow permissions*: read and write; *Allow GitHub Actions to create
-  and approve pull requests*: on (for the draft PR and the back-merge PR on conflict).
+- **GitHub**, Settings → Actions → General: *Allow GitHub Actions to create and approve pull requests*: on (for the
+  draft PR and the back-merge PR on conflict). *Workflow permissions* can stay on read (the safer default): each
+  workflow asks for what it needs in its own `permissions:` block (contents, pull-requests, id-token), and that
+  overrides the default.
 - **PyPI**, a pending Trusted Publisher (pypi.org → Account → Publishing → Add a new pending publisher, GitHub):
   project `sayit-session`, owner `kantorv`, repository `sayit-session`, workflow `release.yml`, environment `pypi`.
   No token is stored in the repository. Without it the last step of a release fails; everything before it is done by
