@@ -9,7 +9,7 @@ To resume: "Read HANDOFF.md and continue."
 
 Nothing is half-done. sayit-session **0.1.0 is released** (2026-12-19): on PyPI as `sayit-session`
 (`uv tool install sayit-session && sayit-session init`) and as the GitHub Release `v0.1.0`; `main` holds it.
-`development` is at `0.1.0-dev.2`, everything pushed, no open pull request, no worktree. The last change was the
+`development` is pushed (its tip is always CI's latest dev stamp, `0.1.0-dev.N`), no open pull request, no worktree. The last change was the
 README's Install section (`26a532b`), which PyPI's page will show from the next release.
 
 There is no next task chosen by the user yet. The backlog's open cards are in "To do" below.
@@ -39,7 +39,7 @@ There is no next task chosen by the user yet. The backlog's open cards are in "T
 
 ## Git state
 
-- Pushed: `development` at `410fbb7` (`0.1.0-dev.2`), `main` at `5b65918` (`v0.1.0`). Nothing local only, nothing
+- Pushed: `development` (tip: CI's latest `chore(dev): 0.1.0-dev.N`), `main` at `5b65918` (`v0.1.0`). Nothing local only, nothing
   uncommitted, no stash, one worktree (this checkout).
 - On GitHub, merged and not deleted: 10 branches (`feature/SES-31-…` to `feature/SES-38-…`,
   `feature/SES-31-33-into-development`). Locally, 16 old `feature/*` and `fix/*` branches, all merged.
