@@ -1,7 +1,7 @@
 # sayit-session: rules for working on it
 
 Hear your own Claude Code session read aloud (README.md); the design and the decisions behind it: DESIGN.md; how
-it's built and where to change what: ARCHITECTURE.md; the backlog: KANBAN.jsonl (cards `SES-n`, rules in its first
+it's built and where to change what: ARCHITECTURE.md; releases: RELEASING.md; the backlog: KANBAN.jsonl (cards `SES-n`, rules in its first
 line); where the work stands: HANDOFF.md (read it first when resuming); what's kept on disk, and the cleanup's design:
 STORAGE-MODEL.md (a change to what's stored updates it). Derived
 from Sayit (`~/projects/aiengtrainer`, its `sayit read --you`) and the `/sayit` skill (`~/projects/sdlctools/sayit`);
@@ -14,7 +14,9 @@ lands. Each card gets a branch `feature/<card id>-<slug>` (`feature/SES-31-tts-e
 `development` once its tests pass (the user merges; never merge it yourself). A card that builds on another's open
 branch branches from it and its pull request targets that branch (stacked). Commit after each logical change.
 The user's `sayit-session` command runs this checkout's code (an editable install): do branch work in a git worktree
-(`../sayit-session-wt`, its own `.venv`) and leave this checkout on `development`. Bump a card (`status`, `updated`) in the same commit that changes its state. `HANDOFF.md` is
+(`../sayit-session-wt`, its own `.venv`) and leave this checkout on `development`. Each push to `development` gets a
+dev-build commit from CI (`chore(dev): X.Y.Z-dev.N`): pull before pushing it again (`git pull --rebase=merges origin
+development`). Releases (PyPI `sayit-session`): RELEASING.md, only when the user asks. Bump a card (`status`, `updated`) in the same commit that changes its state. `HANDOFF.md` is
 committed: update it when the work stops.
 
 ## Code

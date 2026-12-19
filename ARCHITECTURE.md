@@ -192,4 +192,5 @@ text (`TranscriptDeck.frame`).
 | the screen | `screen.py` (rows, frame), `cli.View.lines` (the banner), `player.Deck.status_line` |
 | a setting | `settings.DEFAULTS`, `TYPES`, `GLOBAL_TEXT`, `check_value`; DESIGN.md §4 |
 | the voice engine | `tts.Kokoro`, `kokoro/`, `tts.Qwen`, `qwen/`, `setup.py` |
+| the package, releases | `pyproject.toml` (its `version` line: CI's), `.github/workflows/`, `tests/test_packaging.py`, RELEASING.md |
 | another engine | a service speaking the protocol (`<name>/<name>_service.py`, imports nothing of ours), a kind in `tts.KINDS` (`launch`), its setup in `setup.SETUPS`/`STATUS`, `[engines.<name>]` in `settings.DEFAULTS`/`TYPES`/`GLOBAL_TEXT` |
