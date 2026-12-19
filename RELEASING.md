@@ -51,10 +51,10 @@ so the back-merge conflicts: `release.yml` then pushes `sync/main-to-dev-vX.Y.Z`
 A release changing `.github/workflows/` can't back-merge by itself (a GitHub token can't update workflow files):
 merge `origin/main` into `development` by hand and push. The first release is one.
 
-## The first release (v0.1.0)
+## The first release (v0.1.0, 2026-12-19)
 
-GitHub runs a workflow by hand (**Cut release**) from the default branch, and ours is `development` (Sayit's is
-`main`, which had no workflows before its first release, so it cut its first by hand): once SES-38 is merged, the
-button works for the first release too. `release.yml` runs from the merged code when the release PR is merged into
-`main`. If the back-merge into `development` is refused for touching `.github/workflows/`, finish it by hand
-(above).
+Released by **Cut release** from `development` (the default branch), with one stop: `main` had never been pushed to
+GitHub, so the cut made `release/sprint-0.1.0` but couldn't open its PR ("Base ref must be a branch"). `main` (the
+first commit only) was pushed and the draft PR opened by hand (#10). Merging it ran `release.yml` start to end:
+the tag, the GitHub Release, the bump, the build, the back-merge (it went through, workflow files and all), the
+branch deleted, and the upload to PyPI.
