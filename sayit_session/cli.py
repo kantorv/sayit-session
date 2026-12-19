@@ -2,8 +2,10 @@
 
     sayit-session [FOLDER | SESSION] [-y | --all] [--you] [--teacher] [--preset NAME] [-v [ROLE=]N] [--model M] [--speed X] [--last]
     sayit-session sessions [-n N] [--here]      the recent sessions
-    sayit-session setup [--models DIR] [--cpu | --gpu]
-    sayit-session voices                        Kokoro's voices
+    sayit-session engines                       the TTS engines: set up, their device, running
+    sayit-session setup [ENGINE] [--models DIR] [--cpu | --gpu]   (no ENGINE: kokoro)
+    sayit-session voices list [ENGINE]          the voices of the engines set up (or one engine's)
+    sayit-session voices --play ENGINE:VOICE…   hear each say a sample, one after another
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
     sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
@@ -15,7 +17,9 @@ import argparse
 import os
 import queue
 import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -23,7 +27,7 @@ from pathlib import Path
 
 from . import __version__, paths, settings as sm, setup as setup_mod, transcript, tts
 from .core import Reader
-from .player import Deck, audio_command
+from .player import Deck, audio_argv, audio_command
 from .screen import TranscriptDeck
 
 COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
@@ -156,12 +160,19 @@ def pick(folder: str | None = None, inp=input) -> Path | None:
 
 
 # the screen
+def engine_state(name: str, e) -> str:
+    """kokoro ✓ cuda, kokoro … starting, kokoro ✗ why."""
+    if e.state == "ready":
+        return f"{name} ✓ {e.info.get('device', '')}" + ("" if e.info.get("managed") else " (already running)")
+    return {"starting": f"{name} … starting", "failed": f"{name} ✗ {e.reason}"}.get(e.state, f"{name} (stopped)")
+
+
 class View:
     """The banner (the session, the engine, how it's read, the switches) over the transcript and the player
     (screen.py); in a pipe, the turns printed as they come."""
 
-    def __init__(self, reader: Reader, engine: tts.Kokoro, values: dict, preset: str | None):
-        self.reader, self.engine, self.values, self.preset = reader, engine, values, preset
+    def __init__(self, reader: Reader, engines: tts.Engines, values: dict, preset: str | None):
+        self.reader, self.engines, self.values, self.preset = reader, engines, values, preset
         self.deck: Deck | None = None
         self.events: queue.Queue = queue.Queue()
         self.next = "quit"  # what follows the player: quit, or pick another session
@@ -179,10 +190,7 @@ class View:
         title = f"─ sayit-session {__version__} "
         s = self.reader.session or {}
         n = len(self.reader.turns)
-        e = self.engine
-        engine = {"ready": f"kokoro ✓ {e.info.get('device', '')}" + ("" if e.info.get("managed") else
-                                                                     " (already running)"),
-                  "starting": "kokoro … starting", "failed": f"kokoro ✗ {e.reason}"}.get(e.state, "kokoro (stopped)")
+        engine = " · ".join(engine_state(name, e) for name, e in self.engines)
         read = self.values["read"]
         levels = self.values.get("verbosity") or {}
         r, t = levels.get("reader", 2), levels.get("teacher", 2)
@@ -212,8 +220,8 @@ class View:
         elif kind == "error":
             d.say(f"! {e['message']}", "warn")
         elif kind == "_engine":
-            if self.engine.state == "failed":
-                d.say(f"! {self.engine.reason}", "warn")
+            for e in self.engines.failed():
+                d.say(f"! {e.reason}", "warn")
 
     def on_key(self, k: str) -> bool:
         d, r = self.deck, self.reader
@@ -276,13 +284,11 @@ def run(a) -> int:
         overrides["read.model"] = a.model
     if a.speed is not None:
         overrides["player.speed"] = a.speed
-    if a.cpu:
-        overrides["engine.device"] = "cpu"
     try:
+        if a.cpu:
+            overrides.update({f"engines.{n}.device": "cpu" for n in sm.resolve(a.preset)[0]["engines"]})
         values, _ = sm.resolve(a.preset, overrides)
-        for who, spec in values["voices"].items():
-            tts.parse_spec(spec)
-    except (sm.SettingsError, ValueError) as e:
+    except sm.SettingsError as e:
         print(f"sayit-session: {e}", file=sys.stderr)
         return 2
     try:  # a folder (none: this one) whose sessions the picker lists, then again when c switches; or a session id
@@ -296,17 +302,17 @@ def run(a) -> int:
             print(f"sayit-session: no Claude Code session {scope(folder)}" +
                   (" (sayit-session --all: every folder's)" if folder else ""), file=sys.stderr)
             return 2
-    eng = values["engine"]
-    engine = tts.Kokoro(eng["port"], eng["device"], eng["models"])
-    reader = Reader(values, engine)
-    view = View(reader, engine, values, a.preset)
+    engines = tts.Engines.for_voices(values)
+    reader = Reader(values, engines)
+    view = View(reader, engines, values, a.preset)
     reader.publish = view.events.put
 
-    def start_engine():
-        engine.start()
+    def start_engines():
+        engines.start()
         view.events.put({"type": "_engine"})
-    engine.state = "starting"
-    threading.Thread(target=start_engine, daemon=True).start()
+    for _, e in engines:
+        e.state = "starting"
+    threading.Thread(target=start_engines, daemon=True).start()
     audio = audio_command(saved=values["player"]["audio"])
     try:
         while True:
@@ -323,9 +329,9 @@ def run(a) -> int:
         return 130
     finally:
         reader.detach()
-        if engine.proc is not None:
-            print(paint("stopping Kokoro…", "dim"), flush=True)
-        engine.stop()
+        if engines.managed():
+            print(paint("stopping the engines…", "dim"), flush=True)
+        engines.stop()
 
 
 def cmd_sessions(a) -> int:
@@ -340,7 +346,7 @@ def cmd_sessions(a) -> int:
 
 def cmd_setup(a) -> int:
     try:
-        setup_mod.setup(Path(a.models).expanduser() if a.models else None,
+        setup_mod.setup(a.engine, Path(a.models).expanduser() if a.models else None,
                         "gpu" if a.gpu else "cpu" if a.cpu else None)
     except setup_mod.SetupError as e:
         print(f"sayit-session: {e}", file=sys.stderr)
@@ -348,19 +354,97 @@ def cmd_setup(a) -> int:
     return 0
 
 
+SAMPLE = "This is {name}. You wrote: I have went to the store yesterday. Better: I went to the store yesterday."
+
+
 def cmd_voices(a) -> int:
+    """voices list [ENGINE]: the voices; voices --play ENGINE:VOICE…: a sample of each, one after another (SES-32)."""
+    if a.play:
+        if a.action or a.engine:
+            print("sayit-session: voices list, or voices --play ENGINE:VOICE…, not both", file=sys.stderr)
+            return 2
+        return play_voices(a.play)
+    if a.action != "list":
+        print("sayit-session: voices list [ENGINE], or voices --play ENGINE:VOICE…", file=sys.stderr)
+        return 2
+    if a.engine and a.engine not in tts.KINDS:
+        print(f"sayit-session: no engine {a.engine!r} (there are: {', '.join(tts.KINDS)})", file=sys.stderr)
+        return 2
     values, _ = sm.resolve(None)
-    e = values["engine"]
-    k = tts.Kokoro(e["port"], e["device"], e["models"])
+    shown = 0
+    for name, kind in tts.KINDS.items():
+        if a.engine and name != a.engine:
+            continue
+        e = kind(values["engines"][name])
+        if not setup_mod.status(name)["ready"] and not e.running():  # one answering on its port is asked too
+            if a.engine:
+                print(f"sayit-session: {name} isn't set up: sayit-session setup {name}", file=sys.stderr)
+                return 1
+            continue
+        try:
+            if not e.start():
+                print(f"sayit-session: {e.reason}", file=sys.stderr)
+                return 1
+            for v in e.voices():
+                print(f"{name:8} {v['id']:16} {v.get('lang') or '':6} {v.get('gender') or ''}")
+                shown += 1
+        finally:
+            e.stop()
+    if not shown:
+        print("sayit-session: no engine is set up: sayit-session setup", file=sys.stderr)
+        return 1
+    print(paint("hear some: sayit-session voices --play kokoro:af_bella kokoro:bf_emma …; set one: sayit-session set "
+                "voices.teacher kokoro:af_bella@1.0", "dim"))
+    return 0
+
+
+def play_voices(texts: list[str]) -> int:
+    """Each voice says a sample, in the order given, with the deck's audio command; nothing is played when one of them
+    can't be said (a bad name, an engine that won't start, a voice its engine hasn't)."""
     try:
-        if not k.start():
-            print(f"sayit-session: {k.reason}", file=sys.stderr)
-            return 1
-        for v in k.voices():
-            print(f"{v['id']:14} {v.get('lang', ''):6} {v.get('gender', '')}")
-        print(paint("a voice in the settings: [voices] reader = \"bf_emma@1.0\" (voice@speed)", "dim"))
+        specs = [tts.parse_spec(t) for t in texts]
+    except ValueError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 2
+    values, _ = sm.resolve(None)
+    engines = tts.Engines({n: tts.KINDS[n](values["engines"][n]) for n in dict.fromkeys(s.engine for s in specs)})
+    try:
+        engines.start()
+        why = [e.reason for e in engines.failed()]
+        why += [w for s in specs if engines.engines[s.engine].state == "ready"
+                and (w := engines.engines[s.engine].problem(s))]
+        if why:
+            for w in why:
+                print(f"sayit-session: {w}", file=sys.stderr)
+            return 2
+        command = audio_command(saved=values["player"]["audio"])
+        with tempfile.TemporaryDirectory(prefix="sayit-session-voices-") as folder:
+            for i, spec in enumerate(specs):
+                wav = Path(folder) / f"{i}.wav"
+                wav.write_bytes(engines.synthesize(SAMPLE.format(name=spec.voice.replace("_", " ")), spec))
+                print(f"▶ {spec}", flush=True)
+                subprocess.run(audio_argv(command, wav), stdin=subprocess.DEVNULL)
+    except tts.EngineError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
     finally:
-        k.stop()
+        engines.stop()
+    return 0
+
+
+def cmd_engines(a) -> int:
+    values, _ = sm.resolve(None)
+    used = {tts.parse_spec(v).engine for v in values["voices"].values()}
+    for name, kind in tts.KINDS.items():
+        st, conf = setup_mod.status(name), values["engines"][name]
+        e = kind(conf)
+        print(f"{name:10} " + (paint("set up", "on") + (f" ({st['variant']})" if st.get("variant") else "")
+                               if st["ready"] else paint(f"not set up: sayit-session setup {name}", "warn")))
+        print(f"{'':10} device {conf.get('device')} ({e.device}) · port {e.port} · "
+              + ("running" if e.running() else "not running")
+              + (" · in [voices]" if name in used else ""))
     return 0
 
 
@@ -374,20 +458,22 @@ def cmd_settings(a) -> int:
     print(f"settings  {g}" + (f"  + preset {sm.preset_path(a.preset)}" if a.preset else ""))
     print(f"presets   {paths.presets_dir()}/NAME.toml")
     print(f"data      {paths.data_home()}")
-    st = setup_mod.status()
-    print("kokoro    " + ("set up" if st["python"] and not st["missing"] else "not set up: sayit-session setup")
-          + (f" ({st['variant']})" if st["variant"] else ""))
+    for name in tts.KINDS:
+        st = setup_mod.status(name)
+        print(f"{name:9} " + ("set up" if st["ready"] else f"not set up: sayit-session setup {name}")
+              + (f" ({st['variant']})" if st.get("variant") else ""))
     print()
     for full in sm.TYPES:
-        section, _, key = full.partition(".")
         src = sources[full]
-        print(f"{full:18} {values[section][key]!r:24} {paint(src if src in ('default', 'flag') else home_short(src), 'dim')}")
+        print(f"{full:22} {sm.get(values, full)!r:24} "
+              f"{paint(src if src in ('default', 'flag') else home_short(src), 'dim')}")
     return 0
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
-                                epilog="also: sayit-session sessions | setup | voices | settings | set (each with --help)")
+                                epilog="also: sayit-session sessions | engines | setup | voices | settings | set (each "
+                                       "with --help)")
     p.add_argument("session", nargs="?", metavar="FOLDER | SESSION",
                    help="a folder: pick from its sessions (default: this folder; . is this folder too); or a session "
                         "id, or a unique prefix of one")
@@ -406,7 +492,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--speed", type=float, help="the speed you start at, 0.5 to 2.0 (player.speed)")
     p.add_argument("--last", action="store_true", help="play the last reply now, then wait for new ones")
     p.add_argument("--here", action="store_true", help=argparse.SUPPRESS)  # SES-29's: this folder, now the default
-    p.add_argument("--cpu", action="store_true", help="Kokoro on the CPU (engine.device)")
+    p.add_argument("--cpu", action="store_true", help="every engine on the CPU (engines.NAME.device)")
     p.add_argument("--version", action="version", version=f"sayit-session {__version__}")
     return p
 
@@ -417,15 +503,23 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
         p.add_argument("-n", type=int, default=15, help="how many (default 15)")
         p.add_argument("--here", action="store_true", help="only those started in this folder")
     elif name == "setup":
-        p.add_argument("--models", help="a folder that has kokoro-v1.0.onnx and voices-v1.0.bin")
+        p.add_argument("engine", nargs="?", default="kokoro", choices=list(tts.KINDS),
+                       help="the engine to set up (default: kokoro)")
+        p.add_argument("--models", help="kokoro: a folder that has kokoro-v1.0.onnx and voices-v1.0.bin")
         g = p.add_mutually_exclusive_group()
         g.add_argument("--gpu", action="store_true", help="the GPU build of onnxruntime (default: when nvidia-smi answers)")
         g.add_argument("--cpu", action="store_true", help="the CPU build")
+    elif name == "voices":
+        p.description = "the voices of the engines, and samples of them"
+        p.add_argument("action", nargs="?", choices=["list"], help="list the voices")
+        p.add_argument("engine", nargs="?", help="only this engine's (e.g. kokoro)")
+        p.add_argument("--play", nargs="+", metavar="ENGINE:VOICE",
+                       help="each says a sample, in this order (kokoro:af_bella, or with a speed: kokoro:af_bella@1.2)")
     elif name == "settings":
         p.add_argument("--preset", help="show it laid over the global file")
     elif name == "set":
         p.description = "write one setting into the global file (comments kept); sayit-session settings lists them"
-        p.add_argument("key", help="section.name, e.g. verbosity.reader, roles.teacher, player.speed")
+        p.add_argument("key", help="section.name, e.g. verbosity.reader, voices.teacher, engines.kokoro.port")
         p.add_argument("value", help="on/off for a switch, a number, or text")
     return p
 
@@ -441,8 +535,8 @@ def cmd_set(a) -> int:
     return 0
 
 
-COMMANDS = {"sessions": cmd_sessions, "setup": cmd_setup, "voices": cmd_voices, "settings": cmd_settings,
-            "set": cmd_set}
+COMMANDS = {"sessions": cmd_sessions, "engines": cmd_engines, "setup": cmd_setup, "voices": cmd_voices,
+            "settings": cmd_settings, "set": cmd_set}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -63,7 +63,8 @@ def parts_of(text: str) -> list[str]:
 
 
 def audio_key(text: str, spec: tts.Spec) -> str:
-    return hashlib.sha256(f"kokoro\0{spec.voice}\0{spec.speed:g}\0{text}".encode()).hexdigest()[:20]
+    """A recording's name: the engine, the voice, the speed and the words (kokoro's are named as before SES-31)."""
+    return hashlib.sha256(f"{spec.engine}\0{spec.voice}\0{spec.speed:g}\0{text}".encode()).hexdigest()[:20]
 
 
 class SessionStore:
@@ -306,7 +307,7 @@ class Reader:
             return seg["audio"]
         spec = self.spec(seg["speaker"])
         if speed is not None:
-            spec = tts.Spec(spec.voice, round(speed, 2))
+            spec = tts.Spec(spec.engine, spec.voice, round(speed, 2))
         if speed is None and seg["audio"].get("status") != "ready":
             seg["audio"] = {**seg["audio"], "status": "voicing"}  # shown: the engine is working on this line
         try:

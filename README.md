@@ -6,6 +6,8 @@ voice, and a Teacher can point out the mistakes in your English as you work.
 
 ```bash
 sayit-session setup                 # once: Kokoro's files and its own Python environment, then a test sentence
+sayit-session setup qwen            # optional: Qwen3-TTS (0.6B, on the GPU) as a second engine, its voices qwen:Ryan …
+sayit-session engines               # the voice engines: set up or not, their device, running or not
 sayit-session                       # pick one of this folder's sessions (Enter: the newest), then listen
 sayit-session ~/projects/whatever   # pick one of that folder's sessions
 sayit-session -y                    # this folder's newest session: no list, no question (also: FOLDER -y)
@@ -16,10 +18,13 @@ sayit-session --preset english      # a settings preset laid over your global se
 sayit-session sessions              # the recent sessions
 sayit-session settings              # what's in effect, and where each value comes from
 sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
-sayit-session voices                # Kokoro's voices
+sayit-session voices list           # every engine's voices (voices list kokoro: one engine's)
+sayit-session voices --play kokoro:af_bella qwen:Aiden   # hear each say a sample, before choosing
+sayit-session set voices.teacher kokoro:af_bella@1.0   # a role's voice: engine:voice@speed
 ```
 
-Run it in a terminal of its own, next to Claude Code. It starts the voice engine, follows the session, and plays.
+Run it in a terminal of its own, next to Claude Code. It starts the voice engines its voices use, follows the
+session, and plays.
 Nothing in the session or your project is touched: it only reads the transcript.
 
 ## Starting it
@@ -44,7 +49,7 @@ that takes a value takes the next word, so give it one (`--preset ~/x` would tak
 | `--speed X` | the speed you start at, 0.5 to 2.0 | `player.speed` |
 | `--preset NAME` | a settings file laid over the global one: a name in the presets folder, or a path | |
 | `--last` | play the last reply now, then wait for new ones | |
-| `--cpu` | Kokoro on the CPU | `engine.device` |
+| `--cpu` | every engine on the CPU | `engines.NAME.device` |
 
 Some whole lines:
 
@@ -57,7 +62,7 @@ sayit-session -y --teacher -v teacher=0 --no-you      # the Teacher in the fewes
 sayit-session ~/projects/shop -v 1 --speed 1.25       # brief Reader and Teacher, a bit faster
 sayit-session -y --model none                         # Claude's replies read as written, no rewrite
 sayit-session --all -y --you                          # the newest session anywhere, your messages too
-sayit-session ea55 --teacher --cpu                    # session ea55…, the Teacher, Kokoro on the CPU
+sayit-session ea55 --teacher --cpu                    # session ea55…, the Teacher, the engines on the CPU
 ```
 
 Flags change only this run; for every run, put them into the settings (`sayit-session set roles.teacher on`, or a
