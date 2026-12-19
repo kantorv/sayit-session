@@ -239,7 +239,7 @@ class Engine:
         """Why this engine can't say that voice, "" when it can (its /options: the voices, the speeds)."""
         who = f" (the {role}'s)" if role else ""
         if spec.voice not in {v["id"] for v in self.voices()}:
-            return f"{self.title} has no voice {spec.voice}{who}: sayit-session voices lists them"
+            return f"{self.title} has no voice {spec.voice}{who}: sayit-session voices list {self.name}"
         low, high = self.speeds()
         if not low <= spec.speed <= high:
             return f"{self.title} speaks at {low:g} to {high:g}, not {spec.speed:g}{who}"

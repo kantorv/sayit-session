@@ -17,7 +17,8 @@ sayit-session --preset english      # a settings preset laid over your global se
 sayit-session sessions              # the recent sessions
 sayit-session settings              # what's in effect, and where each value comes from
 sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
-sayit-session voices                # the voices, as engine:voice (kokoro:af_bella)
+sayit-session voices list           # every engine's voices (voices list kokoro: one engine's)
+sayit-session voices --play kokoro:af_bella kokoro:bf_emma   # hear each say a sample, before choosing
 sayit-session set voices.teacher kokoro:af_bella@1.0   # a role's voice: engine:voice@speed
 ```
 

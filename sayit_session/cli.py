@@ -4,7 +4,8 @@
     sayit-session sessions [-n N] [--here]      the recent sessions
     sayit-session engines                       the TTS engines: set up, their device, running
     sayit-session setup [ENGINE] [--models DIR] [--cpu | --gpu]   (no ENGINE: kokoro)
-    sayit-session voices                        the voices of the engines set up
+    sayit-session voices list [ENGINE]          the voices of the engines set up (or one engine's)
+    sayit-session voices --play ENGINE:VOICE…   hear each say a sample, one after another
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
     sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
@@ -16,7 +17,9 @@ import argparse
 import os
 import queue
 import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -24,7 +27,7 @@ from pathlib import Path
 
 from . import __version__, paths, settings as sm, setup as setup_mod, transcript, tts
 from .core import Reader
-from .player import Deck, audio_command
+from .player import Deck, audio_argv, audio_command
 from .screen import TranscriptDeck
 
 COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
@@ -351,26 +354,83 @@ def cmd_setup(a) -> int:
     return 0
 
 
+SAMPLE = "This is {name}. You wrote: I have went to the store yesterday. Better: I went to the store yesterday."
+
+
 def cmd_voices(a) -> int:
+    """voices list [ENGINE]: the voices; voices --play ENGINE:VOICE…: a sample of each, one after another (SES-32)."""
+    if a.play:
+        if a.action or a.engine:
+            print("sayit-session: voices list, or voices --play ENGINE:VOICE…, not both", file=sys.stderr)
+            return 2
+        return play_voices(a.play)
+    if a.action != "list":
+        print("sayit-session: voices list [ENGINE], or voices --play ENGINE:VOICE…", file=sys.stderr)
+        return 2
+    if a.engine and a.engine not in tts.KINDS:
+        print(f"sayit-session: no engine {a.engine!r} (there are: {', '.join(tts.KINDS)})", file=sys.stderr)
+        return 2
     values, _ = sm.resolve(None)
     shown = 0
     for name, kind in tts.KINDS.items():
+        if a.engine and name != a.engine:
+            continue
         e = kind(values["engines"][name])
         if not setup_mod.status(name)["ready"] and not e.running():  # one answering on its port is asked too
+            if a.engine:
+                print(f"sayit-session: {name} isn't set up: sayit-session setup {name}", file=sys.stderr)
+                return 1
             continue
         try:
             if not e.start():
                 print(f"sayit-session: {e.reason}", file=sys.stderr)
                 return 1
             for v in e.voices():
-                print(f"{name + ':' + v['id']:22} {v.get('lang') or '':6} {v.get('gender') or ''}")
+                print(f"{name:8} {v['id']:16} {v.get('lang') or '':6} {v.get('gender') or ''}")
                 shown += 1
         finally:
             e.stop()
     if not shown:
         print("sayit-session: no engine is set up: sayit-session setup", file=sys.stderr)
         return 1
-    print(paint('a voice in the settings: [voices] reader = "kokoro:bf_emma@1.0" (engine:voice@speed)', "dim"))
+    print(paint("hear some: sayit-session voices --play kokoro:af_bella kokoro:bf_emma …; set one: sayit-session set "
+                "voices.teacher kokoro:af_bella@1.0", "dim"))
+    return 0
+
+
+def play_voices(texts: list[str]) -> int:
+    """Each voice says a sample, in the order given, with the deck's audio command; nothing is played when one of them
+    can't be said (a bad name, an engine that won't start, a voice its engine hasn't)."""
+    try:
+        specs = [tts.parse_spec(t) for t in texts]
+    except ValueError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 2
+    values, _ = sm.resolve(None)
+    engines = tts.Engines({n: tts.KINDS[n](values["engines"][n]) for n in dict.fromkeys(s.engine for s in specs)})
+    try:
+        engines.start()
+        why = [e.reason for e in engines.failed()]
+        why += [w for s in specs if engines.engines[s.engine].state == "ready"
+                and (w := engines.engines[s.engine].problem(s))]
+        if why:
+            for w in why:
+                print(f"sayit-session: {w}", file=sys.stderr)
+            return 2
+        command = audio_command(saved=values["player"]["audio"])
+        with tempfile.TemporaryDirectory(prefix="sayit-session-voices-") as folder:
+            for i, spec in enumerate(specs):
+                wav = Path(folder) / f"{i}.wav"
+                wav.write_bytes(engines.synthesize(SAMPLE.format(name=spec.voice.replace("_", " ")), spec))
+                print(f"▶ {spec}", flush=True)
+                subprocess.run(audio_argv(command, wav), stdin=subprocess.DEVNULL)
+    except tts.EngineError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        engines.stop()
     return 0
 
 
@@ -449,6 +509,12 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
         g = p.add_mutually_exclusive_group()
         g.add_argument("--gpu", action="store_true", help="the GPU build of onnxruntime (default: when nvidia-smi answers)")
         g.add_argument("--cpu", action="store_true", help="the CPU build")
+    elif name == "voices":
+        p.description = "the voices of the engines, and samples of them"
+        p.add_argument("action", nargs="?", choices=["list"], help="list the voices")
+        p.add_argument("engine", nargs="?", help="only this engine's (e.g. kokoro)")
+        p.add_argument("--play", nargs="+", metavar="ENGINE:VOICE",
+                       help="each says a sample, in this order (kokoro:af_bella, or with a speed: kokoro:af_bella@1.2)")
     elif name == "settings":
         p.add_argument("--preset", help="show it laid over the global file")
     elif name == "set":
