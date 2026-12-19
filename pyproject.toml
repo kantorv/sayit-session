@@ -4,24 +4,36 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sayit-session"
-version = "0.1.0"
+version = "0.0.0-dev.3"
 description = "Hear your own Claude Code session read aloud: the replies rewritten for the ear, your messages, and a Teacher for your English."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = []  # standard library only; Kokoro gets its own environment (sayit-session setup)
+keywords = ["claude-code", "text-to-speech", "tts", "kokoro", "qwen", "english", "accessibility"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = []  # standard library only; each engine gets its own environment (sayit-session init, or setup)
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "build"]
 
 [project.scripts]
 sayit-session = "sayit_session.cli:main"
+
+[project.urls]
+Repository = "https://github.com/kantorv/sayit-session"
 
 [tool.setuptools.packages.find]
 include = ["sayit_session*"]
 
 [tool.setuptools.package-data]
-sayit_session = ["prompts/*.md", "kokoro/*.py", "kokoro/*.txt"]
+sayit_session = ["prompts/*.md", "kokoro/*.py", "kokoro/*.txt", "qwen/*.py", "qwen/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

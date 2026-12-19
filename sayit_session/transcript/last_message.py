@@ -326,8 +326,10 @@ def follow(path: Path, whole_turn: bool, settle: float = 1.5, poll: float = 0.3)
             nonlocal turn
             text = message(turn.prompt, turn.blocks, whole_turn)
             record = session.answer(turn, text) if text is not None else None
+            origin = turn.prompt_origin
             turn = Turn(turn.prompt)
             turn.prompt_id = turn.prompt_time = ""  # the prompt was said with its answer
+            turn.prompt_origin = origin  # sayit-session: a reply after an event is still not answering you
             return record
 
         while True:

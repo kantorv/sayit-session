@@ -7,8 +7,8 @@ from sayit_session import ear, teacher
 def test_speakable_and_your_words():
     assert ear.speakable("## Done\n\nSee [the PR](https://x.y/1) and `make test` **now**.") == \
         "Done\n\nSee the PR and make test now."
-    assert ear.your_words("look at this\n```\nTraceback: boom\n```\nwhy?") == \
-        "look at this\n\nI pasted a block of code or output.\n\nwhy?"
+    assert ear.your_words("look at this\n```\nTraceback: boom\n```\nwhy?") == "look at this\n\n[code]\n\nwhy?"
+    assert ear.spoken("look at this [code] why?") == "look at this\n\nwhy?"
 
 
 def test_rewrite_asks_once_then_keeps_it(claude):
@@ -54,8 +54,10 @@ def test_a_corrected_message_that_strays_is_not_said(claude):
 
 
 def test_teacher_parse():
-    v = teacher.parse('ok {"level": 7, "type": "Tense", "teacher": "**Went**.", "corrected": "I went"} done')
-    assert v == {"level": 3, "type": "tense", "teacher": "Went.", "corrected": "I went"}
+    v = teacher.parse('ok {"level": 7, "type": "Tense", "teacher": "**Went**.", "others": ["is → are"], '
+                      '"corrected": "I went"} done')
+    assert v == {"level": 3, "type": "tense", "teacher": "Went.", "others": ["is → are"], "corrected": "I went"}
+    assert teacher.parse('{"level": 1, "others": "x"}')["others"] == []
     assert teacher.parse('{"level": 1, "type": "made-up", "teacher": "x", "corrected": "y"}')["type"] == ""
     with pytest.raises(ear.ModelError, match="no JSON"):
         teacher.parse("I can't help with that")

@@ -94,6 +94,14 @@ def isolated(tmp_path, monkeypatch):
     (bin_dir / "verdicts.json").write_text("{}")
     monkeypatch.setenv("SAYIT_SESSION_CLAUDE", str(claude))
     monkeypatch.setenv("SAYIT_SESSION_PLAYER", "true")
+    # the engines' ports: free ones, never the real defaults, where the user's own engines may be answering
+    from sayit_session import settings as sm, setup
+    text = sm.GLOBAL_TEXT
+    for name, engine in sm.DEFAULTS["engines"].items():
+        port = setup.free_port()
+        text = text.replace(f"port = {engine['port']}", f"port = {port}")
+        monkeypatch.setitem(engine, "port", port)
+    monkeypatch.setattr(sm, "GLOBAL_TEXT", text)
     return tmp_path
 
 
@@ -156,10 +164,10 @@ def engine():
 
 
 class FakeKokoro:
-    """A Kokoro service speaking its protocol (GET /health, /options; POST /speak), on a free port."""
+    """A Kokoro service (any engine's: they all speak it) speaking the protocol (GET /health, /options; POST /speak), on a free port."""
 
-    def __init__(self):
-        self.requests = []
+    def __init__(self, voices=("af_heart", "bf_emma"), speeds=(0.5, 2.0)):
+        self.requests, self.voices, self.speeds = [], list(voices), list(speeds)
         svc = self
 
         class H(BaseHTTPRequestHandler):
@@ -178,7 +186,8 @@ class FakeKokoro:
                 if self.path == "/health":
                     return self.reply(200, {"ok": True, "device": "cpu"})
                 if self.path == "/options":
-                    return self.reply(200, {"voices": [{"id": "af_heart", "lang": "en-us", "gender": "female"}]})
+                    return self.reply(200, {"voices": [{"id": v, "lang": "en-us", "gender": "female"}
+                                                       for v in svc.voices], "ranges": {"speed": svc.speeds}})
                 self.reply(404, {"error": "no"})
 
             def do_POST(self):

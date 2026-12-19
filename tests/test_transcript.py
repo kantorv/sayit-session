@@ -42,3 +42,39 @@ def test_follow_gives_new_turns_only(session):
     session.turn("after stop", "ignored")
     time.sleep(0.3)
     assert len(got) == 1
+
+
+NOTIFICATION = ('<task-notification> <task-id>a50e</task-id> <status>failed</status> <summary>Agent "v3: machines '
+                'as file projects" failed: Agent terminated early due to an API error</summary> </task-notification>')
+
+
+def test_an_event_is_not_your_message(session):
+    """The user's bug (2026-12-11): a background agent's task-notification was said and judged as theirs."""
+    session.turn("please build it", "Started.")
+    session.turn(NOTIFICATION, "The agent hit the limit; I'll resume it later.")
+    first, second = transcript.Transcript(session.path).history()
+    assert first["said"] == "please build it" and first["event"] == ""
+    assert second["said"] == "" and second["event"].startswith("A background agent failed: v3: machines")
+
+
+def test_an_event_marked_by_its_origin_field(session):
+    prompt = session.entry("user", message={"role": "user", "content": "Another session says hi"},
+                           origin={"kind": "peer"})
+    reply = session.entry("assistant", message={"role": "assistant", "content": [{"type": "text", "text": "Noted."}],
+                                                "stop_reason": "end_turn"})
+    session.write(prompt, reply, session.entry("system", subtype="turn_duration", durationMs=10))
+    (turn,) = transcript.Transcript(session.path).history()
+    assert turn["said"] == "" and turn["event"] == "A subagent reported back."
+
+
+def test_a_followed_event_and_the_reply_after_it(session):
+    got = []
+    src = transcript.Transcript(session.path)
+    src.start(got.append, poll=0.02, settle=0.2)
+    time.sleep(0.1)
+    session.turn(NOTIFICATION, "The agent failed.")
+    end = time.monotonic() + 3
+    while not got and time.monotonic() < end:
+        time.sleep(0.02)
+    src.stop()
+    assert got and got[0]["said"] == "" and got[0]["event"].startswith("A background agent failed")

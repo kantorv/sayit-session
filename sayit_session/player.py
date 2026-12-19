@@ -1,7 +1,8 @@
 """The terminal player: a session's lines as a playlist (copied from Sayit's player, its backend now in-process).
 
-    space / k   pause, resume                 ← →        previous / next line
-    ↑ ↓  + −    faster / slower (0.1×)        n p        next / previous turn
+    space / k   pause, resume                 ↑ ↓        previous / next line
+    ← →         previous / next sentence      n p        next / previous turn
+    + −         faster / slower (0.1×)
     j l         10 s back / forward           PgUp PgDn  this line from its start / skip the rest of it
     r 0         this line from the start      Home End   the start / the end (wait for new turns)
     y           your message again            s          your message slower
@@ -352,9 +353,10 @@ class Deck:
         self.part = 0                 # a live long line: how many of its parts have been started
         self.at_end = live            # past the last item: live, new turns play as they arrive
         self.tempo = 1.0
+        self.step = 1                 # the way we're moving through the lines (-1: going back)
         self.enabled = True           # this client holds the player
         self.off_note = "showing only"  # said in the bar while it doesn't
-        self.hint = "space ⏯ ←→ line n/p turn ↑↓ speed w words y s t q"  # the keys, in the bar when there's room
+        self.hint = "space ⏯ ↑↓ line ←→ sentence n/p turn +− speed w words y s t q"  # the keys, in the bar when there's room
         self.plays = 0
         self.shown: int | None = None
         self.extra: list[str] = []    # recordings to play before going on (y, s, t)
@@ -464,8 +466,10 @@ class Deck:
             self.stop.wait(0.3)
 
     # moving around
-    def go(self, n: int, at: float = 0.0):
-        """Load item n and play it (n past the end: wait there)."""
+    def go(self, n: int, at: float = 0.0, step: int = 1):
+        """Load item n and play it (n past the end: wait there). `step`: the way we're moving (-1 going back), the
+        way a line with nothing to say is skipped, so going back over it doesn't bounce forward again."""
+        self.step = step
         self.extra.clear()
         self.job = None
         if n >= len(self.items):
@@ -495,7 +499,7 @@ class Deck:
         ti, seg = self.items[self.cur]
         info = seg.get("audio") or {}
         if info.get("status") == "silent":
-            return self.go(self.cur + 1)
+            return self.skip()
         parts = info.get("parts") or []
         if info.get("status") == "failed" and self.part >= len(parts):
             self.say(f"! {self.label(seg)} not voiced: {info.get('error', 'the engine failed')}", "warn")
@@ -519,6 +523,13 @@ class Deck:
         else:
             self.audio.unload()
             self.request("load", seg, n=self.cur, at=at)  # voiced on the worker; tick() starts it
+
+    def skip(self):
+        """Past the current line, the way we're moving; going back from the first line, forward again."""
+        n = self.cur + self.step
+        if n < 0:
+            return self.go(self.cur + 1)
+        self.go(n, step=self.step)
 
     def turn_start(self, step: int) -> int:
         here = self.items[self.cur][0] if self.cur is not None else len(self.turns)
@@ -548,11 +559,14 @@ class Deck:
         self.go(self.cur + 1)
 
     def your_line(self, kind: str) -> dict | None:
-        """This turn's first segment of a kind: you (your sentence), coach (the first coach), …"""
+        """This turn's line of a kind: you (your message: the corrected one when there's one to say), coach (the
+        Teacher)."""
         ti = self.items[self.cur][0] if self.cur is not None else (self.items[-1][0] if self.items else None)
         if ti is None:
             return None
-        return next((s for s in self.turns[ti]["segments"] if s.get("kind") == kind), None)
+        found = [s for s in self.turns[ti]["segments"] if s.get("kind") == kind]
+        said = [s for s in found if (s.get("audio") or {}).get("status") != "silent"]
+        return (said or found or [None])[-1]
 
     def again(self, kind: str, tempo: float | None = None):
         seg = self.your_line(kind)
@@ -615,7 +629,7 @@ class Deck:
             if job.get("n") == self.cur and self.cur is not None:
                 if job["result"] is None or job["result"].get("silent"):
                     if job["kind"] == "load":
-                        self.go(self.cur + 1)  # said why (or nothing to say); on to the next line
+                        self.skip()  # said why (or nothing to say); on, the way we were moving
                 elif job["kind"] == "load" and job["tempo"] == self.tempo:
                     self.audio.load(job["result"]["key"], job.get("at", 0.0), play=self.enabled)
                     self.plays += 1
@@ -657,17 +671,29 @@ class Deck:
     def key(self, k: str):
         a = self.audio
         if k in ("space", "k"):
-            if self.cur is None and not self.at_end and self.items:
+            state = self.line_state(self.cur) if self.cur is not None else ""
+            if self.cur is None and self.at_end:
+                self.say("nothing is playing: new replies play as they finish (↑ or Home goes back to the others)")
+            elif state in ("preparing", "voicing"):
+                self.say(f"this line is still being {'prepared by the model' if state == 'preparing' else 'voiced'}"
+                         ": it plays as soon as it's ready")
+            elif self.cur is None and not self.at_end and self.items:
                 self.go(0)
+            elif a.path is None and self.cur is not None:
+                self.start_current()
             elif a.path is not None and a.paused and a.position() >= a.duration - 0.05 and self.cur is not None:
                 self.go(self.cur + 1)
             else:
                 a.toggle()
-        elif k == "left":
-            self.go(max((self.cur if self.cur is not None else len(self.items)) - 1, 0))
-        elif k == "right":
+        elif k == "up":
+            self.go(max((self.cur if self.cur is not None else len(self.items)) - 1, 0), step=-1)
+        elif k == "down":
             if self.cur is not None:
                 self.go(self.cur + 1)
+        elif k == "left":
+            self.sentence(-1)
+        elif k == "right":
+            self.sentence(+1)
         elif k == "p":
             self.go(self.turn_start(-1))
         elif k == "n":
@@ -680,9 +706,9 @@ class Deck:
             a.play(0.0)
         elif k == "pagedown" and self.cur is not None:
             self.go(self.cur + 1)
-        elif k in ("up", "+", "="):
+        elif k in ("+", "="):
             self.set_tempo(+0.1)
-        elif k in ("down", "-", "_"):
+        elif k in ("-", "_"):
             self.set_tempo(-0.1)
         elif k == "j":
             a.seek(-SKIP)
@@ -697,6 +723,45 @@ class Deck:
         elif k == "w":
             self.words_on = not self.words_on
             self.say("words lit as they're said" if self.words_on else "words not lit")
+
+    # by sentences
+    def sentence_starts(self) -> list[float]:
+        """When each sentence of the recording playing starts (seconds), from its words' times."""
+        a = self.audio
+        words = estimate(self.text_of(a.key), a.duration) if a.key and a.duration else []
+        starts = [w["start"] for i, w in enumerate(words)
+                  if i == 0 or words[i - 1]["word"].rstrip("\"')]»”’").endswith((".", "!", "?", ":"))]
+        return starts or [0.0]
+
+    def sentence(self, step: int):
+        """→ the next sentence (past the last one: on, as if the line had ended); ← the start of this sentence, or
+        the one before when it has only just begun (at the first: the line before)."""
+        a = self.audio
+        if self.cur is None:
+            if step < 0 and self.items:
+                self.go(len(self.items) - 1, step=-1)
+            return
+        if a.path is None:  # still being voiced: by lines
+            return self.go(self.cur + 1) if step > 0 else self.go(max(self.cur - 1, 0), step=-1)
+        pos, starts = a.position(), self.sentence_starts()
+        here = max((k for k, t in enumerate(starts) if t <= pos + 0.05), default=0)
+        if step > 0:
+            if here + 1 < len(starts):
+                return self.seek_to(starts[here + 1])
+            a.halt()
+            return self.after_current()
+        if pos - starts[here] > 1.0:
+            return self.seek_to(starts[here])
+        if here > 0:
+            return self.seek_to(starts[here - 1])
+        self.go(max(self.cur - 1, 0), step=-1)
+
+    def seek_to(self, at: float):
+        a = self.audio
+        if a.paused:
+            a.offset = at
+        else:
+            a.play(at)
 
     # the words as they're said
     def text_of(self, key: str) -> str:
@@ -746,28 +811,53 @@ class Deck:
             sys.stdout.write("\r\033[K")
             self.status_len = 0
 
-    def draw(self, note: str = ""):
-        if not self.status_on:
-            return
+    # what a line is doing
+    STATES = {"playing": ("▶", "playing"), "paused": ("❚❚", "paused"), "preparing": ("⋯", "preparing"),
+              "voicing": ("◌", "voicing"), "waiting": ("○", "waiting"), "ready": ("●", "voiced"),
+              "failed": ("✗", "failed"), "silent": ("–", "skipped"), "none": ("○", "not yet")}
+    LEGEND = "● voiced · ○ not yet · ⋯ preparing · ◌ voicing · ▶ playing · ❚❚ paused · – nothing to say · ✗ failed"
+
+    def line_state(self, n: int) -> str:
+        """playing · paused (the line loaded) · preparing (the models) · voicing (the engine) · waiting · ready
+        (voiced, not playing) · failed · silent (nothing to say) · none (nothing done yet)."""
+        ti, seg = self.items[n]
+        turn = self.turns[ti] if ti < len(self.turns) else {}
+        status = (seg.get("audio") or {}).get("status")
+        if n == self.cur and self.audio.path is not None:
+            return "paused" if self.audio.paused else "playing" if self.audio.busy() else "ready"
+        if turn.get("preparing"):
+            return "preparing"
+        if status in ("queued", "voicing") or (n == self.cur and self.job and self.job.get("n") == n):
+            return "voicing"
+        if status in ("ready", "failed", "silent"):
+            return status
+        return "waiting" if n == self.cur else "none"
+
+    def status_line(self, width: int, note: str = "", words: bool = True) -> str:
+        """The bar: what plays, where, the speed, and the words being said (or the keys, when nothing plays or
+        `words` is False: the transcript view lights them in the line's own row)."""
         a = self.audio
         if self.cur is None:
             line = "■ the end · new turns play as they arrive" if self.at_end and self.live else "■"
         else:
             ti, seg = self.items[self.cur]
-            state = "❚❚" if a.paused else ("▶" if a.busy() else "…")
-            line = (f"{state} turn {ti + 1}/{len(self.turns)} · {self.label(seg)} · "
-                    f"{clock(a.position())}/{clock(a.duration)}")
-        if not note and self.job:
-            note = "voicing…" if self.job["kind"] == "load" else f"voicing at {self.job['tempo']:.1f}×…"
+            mark, word = self.STATES[self.line_state(self.cur)]
+            line = (f"{mark} {word.upper()} · turn {ti + 1}/{len(self.turns)} · {self.label(seg)}" +
+                    (f" · {clock(a.position())}/{clock(a.duration)}" if a.path is not None else ""))
+        if not note and self.job and self.job["kind"] == "tempo":
+            note = f"voicing at {self.job['tempo']:.1f}×…"
         line += f" · {self.tempo:.1f}×" + (f" · {note}" if note else "") + ("" if self.enabled else f" · {self.off_note}")
+        said = self.ticker_line(width - len(line) - 3) if self.cur is not None and words else ""
+        if said:
+            return self.paint(line, "dim") + self.paint(" │ ", "dim") + said
+        line += "   " + self.hint
+        return self.paint(line[:width], "dim")
+
+    def draw(self, note: str = ""):
+        if not self.status_on:
+            return
         width = shutil.get_terminal_size((100, 20)).columns - 1
-        words = self.ticker_line(width - len(line) - 3) if self.cur is not None else ""
-        if words:
-            out = self.paint(line, "dim") + self.paint(" │ ", "dim") + words
-        else:
-            line += "   " + self.hint
-            out = self.paint(line[:width], "dim")
-        sys.stdout.write("\r\033[K" + out)
+        sys.stdout.write("\r\033[K" + self.status_line(width, note))
         sys.stdout.flush()
         self.status_len = width
 

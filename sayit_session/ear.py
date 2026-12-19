@@ -2,7 +2,7 @@
 
 `speakable` is the plain cleanup (links, citations, markdown marks out). `ask` runs a small model (`claude -p`, no
 tools, no session kept, in a neutral folder) with given instructions; `rewrite` uses it to turn a reply written for
-the screen into one written for the ear (prompts/reader.md, verbosity 1 to 5). The command is SAYIT_SESSION_CLAUDE,
+the screen into one written for the ear (prompts/reader.md, verbosity 0 to 3). The command is SAYIT_SESSION_CLAUDE,
 else `claude`.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import tempfile
 
 from . import paths
 
-VERBOSITY = (1, 5)  # 1 the headline … 3 faithful … 5 taught
+VERBOSITY = (0, 3)  # 0 the headline, 1 brief, 2 faithful, 3 explained
 
 
 class ModelError(Exception):
@@ -37,14 +37,25 @@ def speakable(text: str) -> str:
     return "\n\n".join(p for p in paragraphs if p)
 
 
-def pasted_code_said(text: str) -> str:
-    """Your own message as said back: a fenced block of code or output you pasted becomes one sentence."""
-    return re.sub(r"```[^\n]*\n.*?(?:```|\Z)", "\n\nI pasted a block of code or output.\n\n", text, flags=re.S)
+CODE, QUOTE = "[code]", "[quote]"  # what stands for a block you pasted, and for lines you quoted
+
+
+def mark_pasted(text: str) -> str:
+    """Your message with what isn't your own words replaced by a placeholder: a fenced block of code or output by
+    [code], a run of lines you quoted (each starting with >) by [quote]."""
+    text = re.sub(r"```[^\n]*\n.*?(?:```|\Z)", f"\n\n{CODE}\n\n", text, flags=re.S)
+    return re.sub(r"(?:^[ \t]*>.*(?:\n|\Z))+", f"\n\n{QUOTE}\n\n", text, flags=re.M)
 
 
 def your_words(said: str) -> str:
-    """Your message as You says it (when the Teacher doesn't correct it): the pasted blocks and the marks out."""
-    return speakable(pasted_code_said(said))
+    """Your message as shown: the marks out, the placeholders in."""
+    return speakable(mark_pasted(said))
+
+
+def spoken(shown: str) -> str:
+    """What a voice says of a line shown with placeholders: the placeholders left out (a pause where they were)."""
+    text = re.sub(r"[ \t]*\[(?:code|quote)\][ \t]*", "\n\n", shown)
+    return "\n\n".join(p.strip() for p in re.split(r"\n\s*\n", text) if p.strip())
 
 
 def prompt(name: str) -> str:
@@ -80,15 +91,15 @@ def ask(instructions: str, text: str, model: str, timeout: float = 180) -> str:
     return out
 
 
-def rewrite_input(text: str, request: str = "", verbosity: int = 3) -> str:
+def rewrite_input(text: str, request: str = "", verbosity: int = 2) -> str:
     """What the rewrite reads: the verbosity, what you asked (context only), the reply."""
-    parts = [f"Verbosity: {verbosity}", ""]
+    parts = [f"Verbosity: {verbosity} (0 to 3)", ""]
     if request.strip():
         parts += ["<request>", request.strip(), "</request>", ""]
     return "\n".join(parts + ["<message>", text.strip(), "</message>"]) + "\n"
 
 
-def rewrite(text: str, *, request: str = "", verbosity: int = 3, model: str = "haiku") -> str:
+def rewrite(text: str, *, request: str = "", verbosity: int = 2, model: str = "haiku") -> str:
     """The reply rewritten for the ear (kept in the cache: asked once). Model "none": the reply as written."""
     if model == "none":
         return speakable(text)
