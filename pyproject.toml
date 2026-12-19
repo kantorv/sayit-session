@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sayit-session"
-version = "0.0.0-dev.3"
+version = "0.1.0"
 description = "Hear your own Claude Code session read aloud: the replies rewritten for the ear, your messages, and a Teacher for your English."
 readme = "README.md"
 requires-python = ">=3.11"
