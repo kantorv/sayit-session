@@ -1,7 +1,7 @@
 """Where sayit-session keeps things. Each can be moved by a variable (the tests move them all).
 
     SAYIT_SESSION_CONFIG   the settings folder   (~/.config/sayit-session)
-    SAYIT_SESSION_DATA     the data folder       (~/.local/share/sayit-session): models, runtime, cache, logs
+    SAYIT_SESSION_DATA     the data folder       (~/.local/share/sayit-session): models, runtime (per engine), cache, logs
     SAYIT_SESSION_CLAUDE_PROJECTS   Claude Code's transcripts (~/.claude/projects)
 """
 from __future__ import annotations
@@ -47,19 +47,22 @@ def sessions_dir() -> Path:
     return p
 
 
-def models_dir() -> Path:
-    return data_home() / "models" / "kokoro"
+def models_dir(engine: str) -> Path:
+    """An engine's model files (setup fetches them): <data>/models/<engine>."""
+    return data_home() / "models" / engine
 
 
-def runtime_dir() -> Path:
-    return data_home() / "runtime" / "kokoro"
+def runtime_dir(engine: str) -> Path:
+    """An engine's own Python environment (setup makes it): <data>/runtime/<engine>."""
+    return data_home() / "runtime" / engine
 
 
-def runtime_python() -> Path:
-    return runtime_dir() / "bin" / "python"
+def runtime_python(engine: str) -> Path:
+    return runtime_dir(engine) / "bin" / "python"
 
 
-def log_file() -> Path:
-    p = data_home() / "logs" / "kokoro.log"
+def log_file(engine: str) -> Path:
+    """What an engine's service says, kept: <data>/logs/<engine>.log."""
+    p = data_home() / "logs" / f"{engine}.log"
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
