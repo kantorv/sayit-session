@@ -127,4 +127,5 @@ def test_set_writes_a_new_engine_section():
     p.write_text("[read]\nmodel = \"haiku\"\n")
     sm.set_value("engines.kokoro.device", "cpu")
     assert p.read_text() == "[read]\nmodel = \"haiku\"\n\n[engines.kokoro]\ndevice = \"cpu\"\n"
-    assert sm.resolve()[0]["engines"]["kokoro"] == {"port": 31632, "device": "cpu", "models": ""}
+    assert sm.resolve()[0]["engines"]["kokoro"] == {"port": sm.DEFAULTS["engines"]["kokoro"]["port"], "device": "cpu",
+                                                   "models": ""}
