@@ -201,7 +201,7 @@ def test_engines_start_their_voices_checked(kokoro):
     engines = tts.Engines.for_voices(v)
     engines.start()
     assert [e.reason for e in engines.failed()] == [
-        "Kokoro has no voice af_nobody (the teacher's): sayit-session voices lists them"]
+        "Kokoro has no voice af_nobody (the teacher's): sayit-session voices list kokoro"]
     kokoro.speeds = [0.8, 1.5]
     v["voices"]["teacher"] = "kokoro:bf_emma@1.8"
     engines = tts.Engines.for_voices(v)
@@ -228,9 +228,9 @@ def test_engines_and_voices_commands(kokoro, capsys):
     out = capsys.readouterr().out
     assert "kokoro" in out and "not set up: sayit-session setup kokoro" in out
     assert f"port {kokoro.port} · running · in [voices]" in out
-    assert cli.main(["voices"]) == 0  # not set up here, but one answers on its port
+    assert cli.main(["voices", "list"]) == 0  # not set up here, but one answers on its port
     out = capsys.readouterr().out
-    assert "kokoro:af_heart" in out and "kokoro:bf_emma" in out
+    assert "kokoro   af_heart" in out and "kokoro   bf_emma" in out
 
 
 def test_setup_takes_an_engine(capsys):
@@ -239,3 +239,50 @@ def test_setup_takes_an_engine(capsys):
     assert "invalid choice: 'piper'" in capsys.readouterr().err
     with pytest.raises(setup.SetupError, match="no engine 'piper'"):
         setup.setup("piper")
+
+
+def test_voices_list_one_engine_or_say_why(kokoro, capsys):
+    sm.ensure_global()
+    assert cli.main(["voices"]) == 2  # bare voices is gone
+    assert "voices list [ENGINE], or voices --play" in capsys.readouterr().err
+    assert cli.main(["voices", "list", "piper"]) == 2
+    assert "no engine 'piper'" in capsys.readouterr().err
+    assert cli.main(["voices", "list", "kokoro"]) == 1  # not set up, nothing on its port
+    assert "kokoro isn't set up: sayit-session setup kokoro" in capsys.readouterr().err
+    sm.set_value("engines.kokoro.port", str(kokoro.port))
+    assert cli.main(["voices", "list", "kokoro"]) == 0
+    assert "kokoro   bf_emma" in capsys.readouterr().out
+
+
+@pytest.fixture
+def player_log(tmp_path, monkeypatch):
+    """A player command that writes down each file it's given and its length."""
+    log = tmp_path / "played.log"
+    script = tmp_path / "bin" / "fake-player"
+    script.write_text(f"#!/bin/sh\necho \"$1 $(wc -c < \"$1\")\" >> {log}\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("SAYIT_SESSION_PLAYER", str(script))
+    return log
+
+
+def test_voices_play_says_each_in_order(kokoro, capsys, player_log):
+    sm.ensure_global()
+    sm.set_value("engines.kokoro.port", str(kokoro.port))
+    assert cli.main(["voices", "--play", "kokoro:bf_emma", "kokoro:af_heart@1.2"]) == 0
+    out = capsys.readouterr().out
+    assert out.index("▶ kokoro:bf_emma@1") < out.index("▶ kokoro:af_heart@1.2")
+    assert [(r["voice"], r["speed"]) for r in kokoro.requests] == [("bf_emma", 1.0), ("af_heart", 1.2)]
+    assert "This is bf emma." in kokoro.requests[0]["text"]
+    played = player_log.read_text().splitlines()
+    assert len(played) == 2 and all(int(line.split()[1]) > 44 for line in played)  # a WAV each, not empty
+
+
+def test_voices_play_refuses_before_playing_anything(kokoro, capsys, player_log):
+    sm.ensure_global()
+    sm.set_value("engines.kokoro.port", str(kokoro.port))
+    assert cli.main(["voices", "--play", "kokoro:bf_emma", "kokoro:af_nobody"]) == 2
+    assert "Kokoro has no voice af_nobody: sayit-session voices list kokoro" in capsys.readouterr().err
+    assert cli.main(["voices", "--play", "af_bella"]) == 2
+    assert "a voice is engine:voice" in capsys.readouterr().err
+    assert cli.main(["voices", "list", "--play", "kokoro:bf_emma"]) == 2
+    assert not player_log.exists() and kokoro.requests == []

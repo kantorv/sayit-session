@@ -199,7 +199,7 @@ def setup(engine: str = "kokoro", models: Path | None = None, variant: str | Non
     if engine not in SETUPS:
         raise SetupError(f"no engine {engine!r} (there are: {', '.join(SETUPS)})")
     SETUPS[engine](models, variant, say)
-    say(f"ready: a voice {engine}:VOICE in [voices] (sayit-session voices lists them), then sayit-session")
+    say(f"ready: a voice {engine}:VOICE in [voices] (sayit-session voices list {engine}), then sayit-session")
 
 
 def status(engine: str = "kokoro") -> dict:

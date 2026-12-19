@@ -49,7 +49,7 @@ teacher = false          # the Teacher: your English corrected when it's worth i
 [teacher]
 model = "haiku"          # the model that judges your English
 
-[voices]                 # engine:voice@speed (sayit-session voices lists them); roles may use different engines
+[voices]                 # engine:voice@speed (sayit-session voices list); roles may use different engines
 reader  = "kokoro:af_heart@1.0"
 you     = "kokoro:am_michael@0.9"
 teacher = "kokoro:bf_emma@1.0"

@@ -95,7 +95,7 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 
 | Module | Does | Notes |
 |---|---|---|
-| `cli.py` | the command and subcommands, `choose` (a folder, this one by default, or a session id), the session picker (a folder's sessions, or every folder's with `--all`; `-y` or no terminal: the newest), `View` (the banner, events, the switch keys), `run` (the loop: pick → attach → play → maybe pick again) | `show_turn` prints turns when the output isn't a terminal |
+| `cli.py` | the command and subcommands, `choose` (a folder, this one by default, or a session id), the session picker (a folder's sessions, or every folder's with `--all`; `-y` or no terminal: the newest), `View` (the banner, events, the switch keys), `run` (the loop: pick → attach → play → maybe pick again), `cmd_engines`, `cmd_voices` (`voices list [ENGINE]`; `play_voices`: `voices --play`, a sample per voice through the deck's audio command, nothing played if one can't be said) | `show_turn` prints turns when the output isn't a terminal |
 | `core.py` | `Reader`: attach, turns, prepare, voice, the voicer | segment audio status: none · queued · voicing · ready · failed · silent |
 | `player.py` | `Playback` (one WAV, pause/seek by restarting), `Deck` (the playlist, keys, jobs, prefetch, line states, the bar), `Keys`, `estimate`/`ticker` | copied from Sayit; its backend is `Reader` (`voice`, `audio_path`), not HTTP |
 | `screen.py` | `TranscriptDeck`: the full-screen frame (`rows`, `window`, `frame`, `draw`) | only changed rows are written; the alternate screen |
