@@ -46,8 +46,8 @@ def test_bad_values_and_missing_presets_say_why(tmp_path):
     bad.write_text("[verbosity]\nteacher = 4\n")
     with pytest.raises(sm.SettingsError, match="verbosity.teacher goes from 0 to 3"):
         sm.resolve(str(bad))
-    bad.write_text("[read]\nverbosity = 9\n")
-    with pytest.raises(sm.SettingsError, match=r"\[read\] verbosity \(the old scale, 1 to 5\)"):
+    bad.write_text("[read]\nverbosity = 2\n")  # the reader's is [verbosity] reader
+    with pytest.raises(sm.SettingsError, match="unknown setting 'read.verbosity'"):
         sm.resolve(str(bad))
     bad.write_text("[read]\ncolour = \"red\"\n")
     with pytest.raises(sm.SettingsError, match="unknown setting 'read.colour'"):
@@ -57,17 +57,6 @@ def test_bad_values_and_missing_presets_say_why(tmp_path):
         sm.resolve(str(bad))
     bad.write_text("[player]\nspeed = 1\n")
     assert sm.resolve(str(bad))[0]["player"]["speed"] == 1.0  # an int where a float goes is fine
-
-
-def test_an_old_read_verbosity_is_the_readers_on_the_new_scale(tmp_path):
-    """[read] verbosity, 1 to 5 before SES-28, is still read: the reader's, 0 to 3; the new key wins beside it."""
-    old = tmp_path / "old.toml"
-    for was, now in ((1, 0), (2, 1), (3, 2), (4, 3), (5, 3)):
-        old.write_text(f"[read]\nverbosity = {was}\n")
-        values, sources = sm.resolve(str(old))
-        assert values["verbosity"] == {"reader": now, "teacher": 2} and sources["verbosity.reader"] == str(old)
-    old.write_text("[read]\nverbosity = 5\n[verbosity]\nreader = 1\n")
-    assert sm.resolve(str(old))[0]["verbosity"]["reader"] == 1
 
 
 def test_set_writes_one_value_and_keeps_the_rest():
@@ -84,17 +73,17 @@ def test_set_writes_one_value_and_keeps_the_rest():
     assert values["read"]["model"] == "sonnet" and sources["verbosity.teacher"] == str(p)
 
 
-def test_set_drops_an_old_read_verbosity_and_adds_a_missing_section():
+def test_set_adds_a_missing_section():
     p = sm.ensure_global()
-    p.write_text('[read]\nmodel = "haiku"\nverbosity = 4            # 1 headline … 5 taught\n')
+    p.write_text('[read]\nmodel = "haiku"\n')
     assert sm.set_value("verbosity.reader", "1") == 1
     assert p.read_text() == '[read]\nmodel = "haiku"\n\n[verbosity]\nreader = 1\n'
     assert sm.resolve()[0]["verbosity"]["reader"] == 1
 
 
 @pytest.mark.parametrize("key, value, why", [
-    ("verbosity.read", "0", "unknown setting 'verbosity.read' (the reader's is verbosity.reader"),
-    ("read.verbosity", "1", "the reader's is verbosity.reader, 0 to 3"),
+    ("verbosity.read", "0", "unknown setting 'verbosity.read'"),
+    ("read.verbosity", "1", "unknown setting 'read.verbosity'"),
     ("verbosity.reader", "4", "goes from 0 to 3"),
     ("verbosity.teacher", "brief", "verbosity.teacher is a number"),
     ("roles.teacher", "maybe", "roles.teacher is on or off"),

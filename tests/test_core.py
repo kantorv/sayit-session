@@ -233,23 +233,6 @@ def test_the_teachers_verbosity_is_asked_for_and_a_new_one_asks_again(session, e
     assert len(claude.calls(teacher=False)) == 1  # the rewrite wasn't asked again
 
 
-def test_what_was_kept_before_the_new_scale(session, engine):
-    """A session kept before SES-28: its verdicts were at today's 2 and hold; its rewrites were on 1 to 5 (a 3 there
-    was faithful, a 3 here is explained) and are made again."""
-    import json
-    from sayit_session import paths
-    session.turn("hello there", "Hi.")
-    turn_id = Reader(values(), engine).attach(session.path, follow=False)[0]["id"]
-    verdict = {"level": 0, "type": "", "teacher": "", "others": [], "corrected": "hello there", "you": "hello there",
-               "strayed": False}
-    (paths.sessions_dir() / f"{session.path.stem}.jsonl").write_text(json.dumps(
-        {"turn": turn_id, "rewrite": {"model": "haiku", "verbosity": 2, "text": "Old."}, "verdict": verdict,
-         "teacher_model": "haiku"}) + "\n")
-    (turn,) = Reader(values(you=True, teacher=True), engine).attach(session.path, follow=False)
-    assert turn["verdict"] is not None and not turn["prepared"]
-    assert turn["segments"][-1]["text"] != "Old."
-
-
 def test_switching_the_teacher_on_later_asks_it_then(session, engine, claude):
     session.turn("hello there", "Hi.")
     plain = Reader(values(), engine)

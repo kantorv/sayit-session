@@ -129,7 +129,6 @@ reader = 1
 ```
 
 `sayit-session set KEY VALUE` writes one setting into the global file, keeping its comments (`sayit-session set
-roles.teacher on`, `sayit-session set player.speed 1.2`); `sayit-session settings` lists them all. A file from before
-(`[read] verbosity`, 1 to 5) still works: it's read as the reader's verbosity on the new scale.
+roles.teacher on`, `sayit-session set player.speed 1.2`); `sayit-session settings` lists them all.
 
 How it's built and why: [DESIGN.md](DESIGN.md). Working on it: [CLAUDE.md](CLAUDE.md).

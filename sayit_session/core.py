@@ -18,7 +18,7 @@ Segment audio: {"status": none · queued · voicing · ready · failed · silent
 "parts", "count", "error"}; the recordings are <cache>/audio/<key>.wav.
 
 What a turn's preparing found is kept per session (`SessionStore`, <data>/sessions/<id>.jsonl): the rewrite (with
-the model, verbosity and scale it was made with) and the Teacher's verdict (with its model and verbosity). Attaching again restores them,
+the model and verbosity it was made with) and the Teacher's verdict (with its model and verbosity). Attaching again restores them,
 in order (so the Teacher's memory of your mistakes is rebuilt too), without asking a model; a line whose recording
 is in the cache shows as voiced.
 """
@@ -41,9 +41,6 @@ PART_PAUSE = 0.25  # seconds between parts in the joined recording
 LABELS = {"you": "You", "teacher": "Teacher", "corrected": "Corrected", "reader": "Reader"}
 KINDS = {"you": "you", "teacher": "coach", "corrected": "you", "reader": "lead"}
 VOICE = {"corrected": "you"}  # whose voice a line is said in, when not its own
-
-
-SCALE = "0-3"  # the verbosity scale a kept rewrite was made on (SES-28; none: 1 to 5)
 
 
 def parts_of(text: str) -> list[str]:
@@ -187,12 +184,11 @@ class Reader:
         segs = {s["speaker"]: s for s in turn["segments"]}
         read = self.values["read"]
         rw = (rec or {}).get("rewrite")
-        if rw and rw.get("model") == read["model"] and rw.get("verbosity") == self.verbosity("reader") \
-                and rw.get("scale") == SCALE:  # a rewrite kept before SES-28 was on 1 to 5: its 3 isn't today's
+        if rw and rw.get("model") == read["model"] and rw.get("verbosity") == self.verbosity("reader"):
             segs["reader"]["text"], segs["reader"]["rewritten"] = rw["text"], True
         v = (rec or {}).get("verdict")
         if "teacher" in segs and v and rec.get("teacher_model") == self.values["teacher"]["model"] \
-                and rec.get("teacher_verbosity", 2) == self.verbosity("teacher"):  # before SES-28: as described, 2
+                and rec.get("teacher_verbosity") == self.verbosity("teacher"):
             self.apply(turn, segs, v)
         turn["prepared"] = self.is_prepared(turn, segs)
         for seg in turn["segments"]:
@@ -217,7 +213,7 @@ class Reader:
         read = self.values["read"]
         rec = {}
         if segs["reader"].get("rewritten"):
-            rec["rewrite"] = {"model": read["model"], "verbosity": self.verbosity("reader"), "scale": SCALE,
+            rec["rewrite"] = {"model": read["model"], "verbosity": self.verbosity("reader"),
                               "text": segs["reader"]["text"]}
         if turn["verdict"] is not None:
             rec["verdict"] = {k: turn["verdict"][k] for k in ("level", "type", "teacher", "others", "corrected", "you",
