@@ -1,5 +1,6 @@
-"""Choosing on a full screen, with keys: a list with one row in focus (`Menu`), the voices for each role
-(`VoicePicker`, `sayit-session voices pick`, SES-36), and samples of a voice played while you choose (`Sampler`).
+"""Choosing on a full screen, with keys: a list with one row in focus (`Menu`), one engine's voices for each role
+(`VoicePicker`, `sayit-session voices pick ENGINE`, SES-36, SES-37), samples of a voice played while you choose
+(`Sampler`), and init's engines to tick (`Checklist`).
 
 The pickers are state machines: keys in (`key`), lines out (`lines`), so the tests drive them without a terminal;
 `show` puts one on the alternate screen and feeds it the terminal's keys until it's done.
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -49,22 +51,34 @@ class Menu:
 
 class Sampler:
     """A voice's sample, voiced and played in the background; another one (or stop) cuts it off. `state` says what
-    it's doing, for the screen."""
+    it's doing, for the screen: "voicing", "playing", "failed" (`error` says why: the engine, or the audio command
+    failing) or "" (nothing); `spec` is the voice it's about."""
 
     def __init__(self, engines: tts.Engines, command: str, text: str = SAMPLE):
         self.engines, self.command, self.text = engines, command, text
         self.folder = Path(tempfile.mkdtemp(prefix="sayit-session-samples-"))
         self.proc: subprocess.Popen | None = None
-        self.state = ""
+        self.state, self.error = "", ""
+        self.spec: tts.Spec | None = None
         self.lock = threading.Lock()
         self.turn = 0  # the newest request: an older one that finishes late doesn't play
+
+    def busy(self, spec: tts.Spec) -> bool:
+        return self.spec == spec and self.state in ("voicing", "playing")
+
+    def toggle(self, spec: tts.Spec):
+        """Space: this voice's sample, or stop it when it's the one going."""
+        if self.busy(spec):
+            self.stop()
+        else:
+            self.play(spec)
 
     def play(self, spec: tts.Spec):
         self.stop()
         with self.lock:
             self.turn += 1
             turn = self.turn
-            self.state = f"voicing {spec}…"
+            self.state, self.error, self.spec = "voicing", "", spec
         threading.Thread(target=self._play, args=(spec, turn), daemon=True).start()
 
     def _play(self, spec: tts.Spec, turn: int):
@@ -73,28 +87,42 @@ class Sampler:
             if not wav.exists():
                 wav.write_bytes(self.engines.synthesize(self.text.format(name=spec.voice.replace("_", " ")), spec))
         except tts.EngineError as e:
-            with self.lock:
-                if turn == self.turn:
-                    self.state = f"! {e}"
-            return
+            return self._fail(turn, str(e))
         with self.lock:
             if turn != self.turn:
                 return
-            self.proc = subprocess.Popen(audio_argv(self.command, wav), stdin=subprocess.DEVNULL,
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.state = f"▶ {spec}"
+            try:
+                self.proc = subprocess.Popen(audio_argv(self.command, wav), stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            except OSError as e:
+                self.state, self.error = "failed", f"the audio command ({self.command}) didn't start: {e}"
+                return
+            self.state = "playing"
             proc = self.proc
-        proc.wait()
+        _, err = proc.communicate()
         with self.lock:
-            if turn == self.turn and self.proc is proc:
-                self.proc, self.state = None, ""
+            if turn != self.turn:
+                return  # stopped: its exit code is ours
+            self.proc = None
+            if proc.returncode != 0:
+                said = (err or b"").decode(errors="replace").strip().splitlines()
+                self.state = "failed"
+                self.error = f"the audio command ({self.command}) failed ({proc.returncode})" + \
+                    (f": {said[-1][:160]}" if said else "")
+            else:
+                self.state = ""
+
+    def _fail(self, turn: int, why: str):
+        with self.lock:
+            if turn == self.turn:
+                self.state, self.error = "failed", why
 
     def stop(self):
         with self.lock:
             self.turn += 1
             if self.proc is not None and self.proc.poll() is None:
                 self.proc.terminate()
-            self.proc, self.state = None, ""
+            self.proc, self.state, self.error = None, "", ""
 
     def close(self):
         self.stop()
@@ -102,88 +130,129 @@ class Sampler:
 
 
 class VoicePicker:
-    """Each role's voice: the roles at the top (← → or Tab moves between them), the voices below (English first),
-    p or space a sample, Enter chooses for the role in focus and goes to the next, s saves, q leaves without
-    saving. `chosen` holds a voice per role; `done` is "save" or "quit" once it's over."""
+    """One engine's voices for each role. The roles are tabs at the top (← → or Tab), the voices a list below (↑ ↓);
+    space plays the focused voice's sample (or stops it), a turns autoplay on (each voice played once you rest on
+    it), Enter sets it for the role in view, s saves, q leaves (asking first when something is set). `chosen` holds a
+    voice per role; `done` is "save" or "quit" once it's over."""
 
-    HELP = "↑ ↓ voice · ← → role · p sample · Enter choose · s save · q quit"
+    AUTOPLAY_AFTER = 0.5  # seconds resting on a voice before autoplay plays it
 
-    def __init__(self, current: dict[str, tts.Spec], voices: list[dict], suggested: dict[str, tts.Spec],
-                 sampler: Sampler | None = None):
-        self.current, self.suggested, self.sampler = dict(current), suggested, sampler
+    def __init__(self, engine: str, current: dict[str, tts.Spec], voices: list[dict],
+                 suggested: dict[str, tts.Spec], sampler: Sampler | None = None):
+        self.engine, self.current, self.suggested, self.sampler = engine, dict(current), suggested, sampler
         self.chosen = dict(current)
-        self.voices = sorted(voices, key=lambda v: (not str(v.get("lang") or "").startswith("en"),
-                                                    list(tts.KINDS).index(v["engine"]) if v["engine"] in tts.KINDS
-                                                    else 99, v["id"]))
+        self.voices = sorted(voices, key=lambda v: (not str(v.get("lang") or "").startswith("en"), v["id"]))
         self.roles = [r for r in ROLES if r in current]
         self.role = 0
         self.menus = {r: Menu(len(self.voices), self.index(current[r])) for r in self.roles}
-        self.done = ""
-        self.note = ""
+        self.done, self.note = "", ""
+        self.autoplay, self.moved, self.heard = False, 0.0, None
+        self.leaving = False  # q pressed once with something set
 
     def index(self, spec: tts.Spec) -> int:
-        return next((i for i, v in enumerate(self.voices) if (v["engine"], v["id"]) == (spec.engine, spec.voice)), 0)
+        return next((i for i, v in enumerate(self.voices) if (self.engine, v["id"]) == (spec.engine, spec.voice)), 0)
 
-    def focused(self) -> tts.Spec:
+    def focused(self) -> tts.Spec | None:
         """The voice in focus, at the speed the role has now."""
+        if not self.voices:
+            return None
         role = self.roles[self.role]
-        v = self.voices[self.menus[role].focus]
-        return tts.Spec(v["engine"], v["id"], self.current[role].speed)
+        return tts.Spec(self.engine, self.voices[self.menus[role].focus]["id"], self.current[role].speed)
 
     def changes(self) -> dict[str, tts.Spec]:
         return {r: s for r, s in self.chosen.items() if s != self.current[r]}
 
-    def key(self, k: str):
+    def key(self, k: str, now: float = 0.0):
         role = self.roles[self.role]
+        if k != "q":
+            self.leaving = False
         self.note = ""
         if self.menus[role].move(k):
+            self.moved = now
             return
         if k in ("left", "right", "\t"):
             self.role = (self.role + (-1 if k == "left" else 1)) % len(self.roles)
-        elif k in ("p", "space"):
-            if self.sampler is not None:
-                self.sampler.play(self.focused())
-        elif k in ("\n", "\r"):
-            self.chosen[role] = self.focused()
-            if self.role == len(self.roles) - 1:
-                self.finish("save")
-            else:
-                self.role += 1
+            self.moved = now
+        elif k == "space" and self.sampler is not None and (spec := self.focused()):
+            self.sampler.toggle(spec)
+            self.heard = spec
+        elif k == "a":
+            self.autoplay = not self.autoplay
+            self.heard = None if self.autoplay else self.heard
+            self.moved = now
+            if not self.autoplay and self.sampler is not None:
+                self.sampler.stop()
+        elif k in ("\n", "\r") and (spec := self.focused()):
+            self.chosen[role] = spec
+            self.note = f"the {role}: {spec}" + (" (s saves)" if self.changes() else " (as it was)")
         elif k == "s":
             self.finish("save")
         elif k == "q":
-            self.finish("quit")
+            if self.changes() and not self.leaving:
+                self.leaving = True
+                self.note = "not saved yet: s saves, q again leaves without saving"
+            else:
+                self.finish("quit")
+
+    def tick(self, now: float):
+        """Autoplay: the voice in focus, once it has been rested on (and wasn't the last one played)."""
+        spec = self.focused()
+        if self.autoplay and self.sampler is not None and spec is not None and spec != self.heard \
+                and now - self.moved >= self.AUTOPLAY_AFTER:
+            self.sampler.play(spec)
+            self.heard = spec
 
     def finish(self, how: str):
         self.done = how
         if self.sampler is not None:
             self.sampler.stop()
 
+    def player_line(self) -> str:
+        s = self.sampler
+        auto = "   autoplay on (a: off)" if self.autoplay else ""
+        if s is None or not s.state:
+            return "space: hear the voice in focus" + (auto or "   a: autoplay as you move")
+        if s.state == "voicing":
+            return f"… voicing {s.spec.voice}" + auto
+        if s.state == "playing":
+            return f"▶ playing {s.spec.voice}   space: stop" + auto
+        return f"✗ {s.error}" + auto
+
     def lines(self, width: int, height: int, paint: Paint) -> list[str]:
-        out = [paint("Choose the voices", "bold") + paint(f"   {self.HELP}", "dim"), ""]
-        for i, r in enumerate(self.roles):
-            mark = "▸" if i == self.role else " "
-            now, was = self.chosen[r], self.current[r]
-            change = f"{was}  →  {now}" if now != was else f"{now}"
-            line = f"{mark} {r:8} {change:48} {ABOUT[r]}"[:width]
-            out.append(paint(line, "bold") if i == self.role else line)
         role = self.roles[self.role]
-        state = self.note or (self.sampler.state if self.sampler else "")
-        out += ["", paint(f"voices for the {role}" + (f"   {state}" if state else ""), "dim")]
+        out = [paint(f"Choose the voices · {self.engine}, {len(self.voices)} voices", "bold"), ""]
+        tabs = "  ".join(paint(f" {r.capitalize()} ", "active") if r == role else f" {r.capitalize()} "
+                         for r in self.roles)
+        out.append("  " + tabs + paint("     ← → another role", "dim"))
+        now, new = self.current[role], self.chosen[role]
+        out.append(f"  {ABOUT[role]}: now {now}" + (paint(f"  →  {new} (not saved)", "on") if new != now else ""))
+        out.append("")
+        player = self.player_line()
+        out.append("  " + (paint(player, "warn") if player.startswith("✗") else
+                           paint(player, "on") if player.startswith("▶") else player))
+        out.append("  " + paint(self.note, "bold") if self.note else "")
+        keys = (f"↑ ↓ voice · space play/stop · a autoplay · Enter use it for the {role} · ← → role · "
+                "s save · q quit")
         menu = self.menus[role]
-        for i in menu.window(height - len(out)):
+        room = max(1, height - len(out) - 2)
+        for i in menu.window(room):
             v = self.voices[i]
-            name = f"{v['engine']}:{v['id']}"
             tags = []
-            if (v["engine"], v["id"]) == (self.chosen[role].engine, self.chosen[role].voice):
-                tags.append("● chosen" if self.chosen[role] != self.current[role] else "● now")
-            if (v["engine"], v["id"]) == (self.suggested[role].engine, self.suggested[role].voice):
+            if (self.engine, v["id"]) == (new.engine, new.voice):
+                tags.append("● set" if new != now else "● now")
+            elif new != now and (self.engine, v["id"]) == (now.engine, now.voice):
+                tags.append("○ now")
+            if (self.engine, v["id"]) == (self.suggested[role].engine, self.suggested[role].voice):
                 tags.append("★ suggested")
-            about = v.get("about") or ""
-            line = f"  {name:24} {v.get('lang') or '':6} {v.get('gender') or '':7} {' '.join(tags):22} {about}"
-            line = line[:width]
+            mark = "▸" if i == menu.focus else " "
+            line = (f"  {mark} {v['id']:16} {v.get('lang') or '':6} {v.get('gender') or '':7} {' '.join(tags):20}"
+                    f" {v.get('about') or ''}")[:width]
             out.append(paint(line, "active") if i == menu.focus else line)
-        return out
+        if not self.voices:
+            out.append(f"  {self.engine} has no voices")
+        out += [""] * max(0, height - len(out) - 1)
+        out.append(paint(keys[:width], "bold"))
+        return out[:height]
 
 
 class Checklist:
@@ -253,9 +322,14 @@ def show(picker, paint: Paint, keys: Keys | None = None):
             shown = lines
             out.flush()
             for k in keys.read(0.1):
-                picker.key(k)
+                if isinstance(picker, VoicePicker):
+                    picker.key(k, time.monotonic())
+                else:
+                    picker.key(k)
                 if picker.done:
                     break
+            if hasattr(picker, "tick") and not picker.done:
+                picker.tick(time.monotonic())
     finally:
         keys.restore()
         out.write("\033[?25h\033[?1049l")

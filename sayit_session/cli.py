@@ -7,7 +7,7 @@
     sayit-session setup [ENGINE] [--models DIR] [--cpu | --gpu]   (no ENGINE: kokoro)
     sayit-session voices list [ENGINE]          the voices of the engines set up (or one engine's)
     sayit-session voices --play ENGINE:VOICE…   hear each say a sample, one after another
-    sayit-session voices pick                   choose each role's voice, with samples on a key
+    sayit-session voices pick [ENGINE]          choose each role's voice from one engine, hearing them
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
     sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
@@ -366,10 +366,10 @@ def cmd_voices(a) -> int:
     """voices list [ENGINE]: the voices; voices --play ENGINE:VOICE…: a sample of each, one after another (SES-32);
     voices pick: choose each role's voice on a screen (SES-36)."""
     if a.action == "pick":
-        if a.engine or a.play:
-            print("sayit-session: voices pick takes nothing more", file=sys.stderr)
+        if a.play:
+            print("sayit-session: voices pick [ENGINE], or voices --play ENGINE:VOICE…, not both", file=sys.stderr)
             return 2
-        return pick_voices()
+        return pick_voices(a.engine)
     if a.play:
         if a.action or a.engine:
             print("sayit-session: voices list, or voices --play ENGINE:VOICE…, not both", file=sys.stderr)
@@ -412,7 +412,7 @@ def cmd_voices(a) -> int:
 def cmd_init(a) -> int:
     """The first run (SES-35): the machine checked, the engines chosen and installed with progress, then the
     voices. Run again, it shows what's there and does only what's missing."""
-    terminal = sys.stdin.isatty() and sys.stdout.isatty()
+    tty = terminal()
     g = sm.ensure_global()
     print(paint("sayit-session init", "bold") + paint(f"   settings: {home_short(str(g))}", "dim"))
     card, free = setup_mod.gpu(), setup_mod.free_disk()
@@ -434,7 +434,7 @@ def cmd_init(a) -> int:
             return 2
     elif a.yes:
         names = [r["name"] for r in rows if r["ticked"]]
-    elif terminal:
+    elif tty:
         checklist = picker_mod.Checklist("Voice engines", rows, free, setup_mod.human)
         try:
             picker_mod.show(checklist, paint)
@@ -471,7 +471,7 @@ def cmd_init(a) -> int:
         print("\nstopped: sayit-session init again goes on from there")
         return 130
     ready = [n for n in tts.KINDS if setup_mod.status(n)["ready"]]
-    if ready and terminal and not a.yes:
+    if ready and tty and not a.yes:
         answer = input("\nChoose the voices now? (a sample plays only when you press p) [Y/n] ").strip().lower()
         if answer in ("", "y", "yes"):
             pick_voices()
@@ -503,6 +503,11 @@ def numbered_choice(rows: list[dict]) -> list[str]:
     return picked if answer.strip() else recommended
 
 
+def terminal() -> bool:
+    """Keys can be read and a screen drawn: both stdin and stdout are a terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
 def installed_engines(values: dict) -> dict[str, tts.Engine]:
     """The engines set up here, or answering on their port, by name."""
     out = {}
@@ -513,43 +518,68 @@ def installed_engines(values: dict) -> dict[str, tts.Engine]:
     return out
 
 
-def pick_voices(engines: tts.Engines | None = None) -> int:
-    """Each role's voice chosen on a screen, samples on a key, the choices written into the global settings file. The
-    engines are started for it (and stopped after) unless they're given, started (init's)."""
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+def pick_voices(engine: str | None = None) -> int:
+    """One engine's voices chosen for each role on a screen, samples on space, the choices written into the global
+    settings file. Only that engine is started (and stopped after): two at once would hold the GPU for nothing.
+    Without ENGINE: which one is asked first (one installed: that one)."""
+    if not terminal():
         print("sayit-session: voices pick needs a terminal; without one: sayit-session voices --play ENGINE:VOICE…, "
               "then sayit-session set voices.ROLE ENGINE:VOICE", file=sys.stderr)
         return 2
     values, _ = sm.resolve(None)
-    own = engines is None
-    if own:
-        found = installed_engines(values)
+    if engine is not None and engine not in tts.KINDS:
+        print(f"sayit-session: no engine {engine!r} (there are: {', '.join(tts.KINDS)})", file=sys.stderr)
+        return 2
+    found = installed_engines(values)
+    if engine is None:
         if not found:
-            print("sayit-session: no engine is set up: sayit-session setup", file=sys.stderr)
+            print("sayit-session: no engine is set up: sayit-session init", file=sys.stderr)
             return 1
-        print(paint(f"starting {', '.join(found)}…", "dim"), flush=True)
-        engines = tts.Engines(found)
-        engines.start()
+        engine = next(iter(found)) if len(found) == 1 else which_engine(list(found))
+        if engine is None:
+            return 0
+    if engine not in found:
+        print(f"sayit-session: {engine} isn't set up: sayit-session setup {engine}", file=sys.stderr)
+        return 1
+    print(paint(f"starting {engine}…", "dim"), flush=True)
+    engines = tts.Engines({engine: found[engine]})
     sampler = None
     try:
-        for e in engines.failed():
-            print(f"sayit-session: {e.reason}", file=sys.stderr)
-        voices = [{**v, "engine": name} for name, e in engines if e.state == "ready" for v in e.voices()]
-        if not voices:
+        engines.start()
+        if failed := engines.failed():
+            print(f"sayit-session: {failed[0].reason}", file=sys.stderr)
             return 1
+        voices = engines.engines[engine].voices()
         current = {r: tts.parse_spec(values["voices"][r]) for r in picker_mod.ROLES}
         suggested = {r: tts.parse_spec(sm.DEFAULTS["voices"][r]) for r in picker_mod.ROLES}
         sampler = picker_mod.Sampler(engines, audio_command(saved=values["player"]["audio"]))
-        picker = picker_mod.VoicePicker(current, voices, suggested, sampler)
+        picker = picker_mod.VoicePicker(engine, current, voices, suggested, sampler)
         picker_mod.show(picker, paint)
     except KeyboardInterrupt:
         return 130
     finally:
         if sampler is not None:
             sampler.close()
-        if own:
-            engines.stop()
+        engines.stop()
     return save_voices(picker)
+
+
+def which_engine(names: list[str]) -> str | None:
+    """Which engine's voices to choose from, asked before any is started. None: none (q or nothing typed back)."""
+    for i, name in enumerate(names, 1):
+        info = setup_mod.ENGINES.get(name, {})
+        print(f"  {i}. {name:8} {info.get('voices', '')}   {info.get('about', '')}")
+    try:
+        answer = input(f"which engine's voices? (1-{len(names)}, Enter: 1, q: none) ").strip().lower()
+    except EOFError:
+        return None
+    if answer == "q":
+        return None
+    if not answer:
+        return names[0]
+    if answer.isdigit() and 0 < int(answer) <= len(names):
+        return names[int(answer) - 1]
+    return answer if answer in names else None
 
 
 def save_voices(picker) -> int:
@@ -684,8 +714,8 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
     elif name == "voices":
         p.description = "the voices of the engines, and samples of them"
         p.add_argument("action", nargs="?", choices=["list", "pick"],
-                       help="list: the voices; pick: choose each role's voice on a screen, with samples")
-        p.add_argument("engine", nargs="?", help="only this engine's (e.g. kokoro)")
+                       help="list: the voices; pick: choose each role's voice on a screen, hearing them")
+        p.add_argument("engine", nargs="?", help="only this engine's (e.g. kokoro); pick starts only this one")
         p.add_argument("--play", nargs="+", metavar="ENGINE:VOICE",
                        help="each says a sample, in this order (kokoro:af_bella, or with a speed: kokoro:af_bella@1.2)")
     elif name == "settings":
