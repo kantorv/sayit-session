@@ -6,25 +6,24 @@ Handoff written 2026-12-19, about 17:30. Read `CLAUDE.md` (how we work), `DESIGN
 
 ## Where we stopped (2026-12-19)
 
-Four cards built, each on its own branch with a pull request, all in `review`, stacked (merge in this order; GitHub
-retargets the next one when a merged branch is deleted, else retarget it to `development` by hand):
+Nothing is half-done. SES-31 to SES-34 are merged into `development` (PR #1, then #5: #2–#4 had merged into their
+stacked bases, whose branches weren't deleted, so #5 brought them in) and done:
 
-| PR | Card | Branch | What |
-|---|---|---|---|
-| #1 | SES-34 | `feature/SES-34-drop-old-verbosity` → development | the old `[read] verbosity` (1–5) is an unknown setting; kept rewrites carry no `scale` (our data cleaned once: 295 old rewrites dropped; backup `/tmp/sayit-session-sessions-backup-2026-12-19.tgz`) |
-| #2 | SES-31 | `feature/SES-31-tts-engines` → #1 | TTS engines behind one protocol; voices `engine:voice@speed`; `[engines.NAME]`; `sayit-session engines`; `setup [ENGINE]` |
-| #3 | SES-32 | `feature/SES-32-voices-list-play` → #2 | `voices list [ENGINE]`, `voices --play ENGINE:VOICE…` |
-| #4 | SES-33 | `feature/SES-33-qwen-engine` → #3 | a local Qwen engine (Qwen3-TTS 0.6B CustomVoice, GPU, WSOLA for the speed); already set up on this machine |
+| Card | What |
+|---|---|
+| SES-34 | the old `[read] verbosity` (1–5) is an unknown setting; kept rewrites carry no `scale` (our data cleaned once; backup `/tmp/sayit-session-sessions-backup-2026-12-19.tgz`) |
+| SES-31 | TTS engines behind one protocol; voices `engine:voice@speed`; `[engines.NAME]`; `sayit-session engines`; `setup [ENGINE]` |
+| SES-32 | `voices list [ENGINE]`, `voices --play ENGINE:VOICE…` |
+| SES-33 | a local Qwen engine (Qwen3-TTS 0.6B CustomVoice, GPU, WSOLA for the speed); set up on this machine |
 
-Branch work happens in the worktree `../sayit-session-wt` (on `feature/SES-33-qwen-engine`, its own `.venv`); this
-checkout stays on `development`, because the user's `sayit-session` runs its code. 94 tests pass on SES-33 (4 skipped:
-the WSOLA tests need numpy, they pass in Qwen's own environment).
+The user's settings file was moved to the new scheme (voices `kokoro:…`, `[engines.kokoro]`, `[engines.qwen]`
+added; the old one in `/tmp/settings.toml.before-SES-31`). The worktree and the local feature branches are removed;
+the five merged branches are still on GitHub (the user's to delete). 94 tests pass, 4 skipped (the WSOLA tests need
+numpy; they pass in Qwen's own environment).
 
-**Waiting on the user:** to review and merge #1–#4. **Then, at once** (the new code refuses the old file): our
-`~/.config/sayit-session/settings.toml` needs its voices as `kokoro:af_heart@1.0` … and `[engine]` renamed
-`[engines.kokoro]` (PR #2 shows the text); ask, then edit it. The user was choosing a teacher voice (`af_bella` was
-the first idea): `sayit-session voices --play kokoro:af_bella qwen:Aiden …` once merged. After merging: remove the
-worktree (`git worktree remove ../sayit-session-wt`) and the merged branches.
+**Waiting on the user:** choosing a teacher voice (`af_bella` was the first idea): `sayit-session voices --play
+kokoro:af_bella qwen:Aiden …`, then `sayit-session set voices.teacher …`. A stacked set of pull requests: merge
+with a merge commit and delete each branch after merging, or the next one merges into it (what happened with #2–#4).
 
 Earlier (up to 2026-12-14): SES-2 … SES-30 done (see KANBAN); still waiting from then: whether space does nothing on a
 PAUSED line (SES-7); offered, not answered: remembering the view as a setting (SES-26).
