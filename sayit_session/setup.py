@@ -8,7 +8,12 @@ Kokoro:
     <data>/runtime/kokoro/   a Python 3.14 environment (uv) with kokoro-onnx; onnxruntime-gpu when an NVIDIA GPU
                              answers (or --gpu), else the CPU build; variant.txt says which
 
-Files already on this machine are looked for in Sayit's places (its data folder and its engines.toml) and in a
+Qwen (SES-33):
+    <data>/models/qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice/   the model, from Hugging Face (about 2 GB)
+    <data>/runtime/qwen/     a Python 3.12 environment (uv) with qwen-tts and torch (a few GB); variant.txt: gpu when
+                             an NVIDIA GPU answers (or --gpu), else cpu
+
+Kokoro's files already on this machine are looked for in Sayit's places (its data folder and its engines.toml) and in a
 folder given with --models; they're hard-linked (copied across file systems), so sayit-session doesn't depend on them.
 """
 from __future__ import annotations
@@ -35,6 +40,8 @@ FILES = {
                         "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"},
 }
 PYTHON = "3.14"
+QWEN_PYTHON = "3.12"  # what Qwen3-TTS's README sets up; torch's wheels come first for it
+QWEN_REPO = f"Qwen/{tts.QWEN_MODEL}"
 Say = Callable[[str], object]
 
 
@@ -191,8 +198,63 @@ def kokoro_status() -> dict:
             "variant": variant.read_text().strip() if variant.exists() else ""}
 
 
-SETUPS: dict[str, Callable[[Path | None, str | None, Say], object]] = {"kokoro": setup_kokoro}
-STATUS: dict[str, Callable[[], dict]] = {"kokoro": kokoro_status}
+def qwen_environment(variant: str, say: Say) -> Path:
+    uv = shutil.which("uv")
+    if not uv:
+        raise SetupError("uv not found: it makes Qwen's environment; install it: https://docs.astral.sh/uv/")
+    folder, python = paths.runtime_dir("qwen"), paths.runtime_python("qwen")
+    if not python.exists():
+        say(f"  making its environment: {folder} (Python {QWEN_PYTHON})")
+        run([uv, "venv", "--python", QWEN_PYTHON, str(folder)])
+    say("  installing qwen-tts and torch (a few GB the first time)")
+    run([uv, "pip", "install", "--python", str(python), "-r", str(paths.PACKAGE / "qwen" / "requirements.txt")])
+    run([str(python), "-c", "import qwen_tts"])
+    (folder / "variant.txt").write_text(variant + "\n")
+    return python
+
+
+def qwen_model(say: Say) -> Path:
+    """The model, from Hugging Face, into the data folder (a download that stops is taken up again)."""
+    folder = tts.qwen_model()
+    if (folder / "config.json").is_file() and not (folder / ".incomplete").exists():
+        say(f"  {tts.QWEN_MODEL}: there")
+        return folder
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".incomplete").write_text("")
+    say(f"  downloading {QWEN_REPO} (about 2 GB)")
+    fetch = ("import sys; from huggingface_hub import snapshot_download; "
+             "snapshot_download(sys.argv[1], local_dir=sys.argv[2])")
+    done = subprocess.run([str(paths.runtime_python("qwen")), "-c", fetch, QWEN_REPO, str(folder)], timeout=7200)
+    if done.returncode != 0 or not (folder / "config.json").is_file():
+        raise SetupError(f"{QWEN_REPO}: the download failed (run sayit-session setup qwen again to go on)")
+    (folder / ".incomplete").unlink()
+    return folder
+
+
+def setup_qwen(models: Path | None, variant: str | None, say: Say):
+    if models is not None:
+        raise SetupError("--models is Kokoro's; Qwen's model folder is a setting: engines.qwen.model")
+    variant = variant or ("gpu" if nvidia() else "cpu")
+    say("Qwen's environment:")
+    qwen_environment(variant, say)
+    say("Qwen's model:")
+    qwen_model(say)
+    say("a test sentence:")
+    device = "cuda" if variant == "gpu" else "cpu"
+    say("  " + test(tts.Qwen({"port": free_port(), "device": device}), "Ryan"))
+
+
+def qwen_status() -> dict:
+    python, model = paths.runtime_python("qwen"), tts.qwen_model()
+    variant = paths.runtime_dir("qwen") / "variant.txt"
+    there = (model / "config.json").is_file() and not (model / ".incomplete").exists()
+    return {"ready": python.exists() and there, "model": str(model), "missing": [] if there else [tts.QWEN_MODEL],
+            "python": str(python) if python.exists() else "",
+            "variant": variant.read_text().strip() if variant.exists() else ""}
+
+
+SETUPS: dict[str, Callable[[Path | None, str | None, Say], object]] = {"kokoro": setup_kokoro, "qwen": setup_qwen}
+STATUS: dict[str, Callable[[], dict]] = {"kokoro": kokoro_status, "qwen": qwen_status}
 
 
 def setup(engine: str = "kokoro", models: Path | None = None, variant: str | None = None, say: Say = print):

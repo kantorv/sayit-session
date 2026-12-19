@@ -26,7 +26,8 @@ DEFAULTS: dict[str, dict] = {
     "roles": {"you": False, "teacher": False},
     "teacher": {"model": "haiku"},
     "voices": {"reader": "kokoro:af_heart@1.0", "you": "kokoro:am_michael@0.9", "teacher": "kokoro:bf_emma@1.0"},
-    "engines": {"kokoro": {"port": 31632, "device": "auto", "models": ""}},
+    "engines": {"kokoro": {"port": 31632, "device": "auto", "models": ""},
+                "qwen": {"port": 31633, "device": "auto", "model": ""}},
     "player": {"speed": 1.0, "audio": ""},
 }
 
@@ -59,6 +60,11 @@ port = 31632             # its port (a service already answering there is used a
 device = "auto"          # auto (the GPU when setup installed the GPU build) | cpu | cuda
 models = ""              # a folder with kokoro-v1.0.onnx and voices-v1.0.bin (default: what setup fetched)
 
+[engines.qwen]           # Qwen3-TTS, 0.6B CustomVoice: voices qwen:Ryan, qwen:Aiden … (sayit-session setup qwen)
+port = 31633
+device = "auto"          # auto (the GPU when setup found one) | cpu | cuda
+model = ""               # the model's folder (default: what setup fetched)
+
 [player]
 speed = 1.0              # the speed you start at (↑ ↓ change it while playing)
 audio = ""               # the command that plays a WAV, e.g. "paplay" (default: chosen by the sound server)
@@ -66,7 +72,8 @@ audio = ""               # the command that plays a WAV, e.g. "paplay" (default:
 
 TYPES = {"read.model": str, "verbosity.reader": int, "verbosity.teacher": int, "roles.you": bool, "roles.teacher": bool, "teacher.model": str,
          "voices.reader": str, "voices.you": str, "voices.teacher": str, "engines.kokoro.port": int,
-         "engines.kokoro.device": str, "engines.kokoro.models": str, "player.speed": float, "player.audio": str}
+         "engines.kokoro.device": str, "engines.kokoro.models": str, "engines.qwen.port": int,
+         "engines.qwen.device": str, "engines.qwen.model": str, "player.speed": float, "player.audio": str}
 VERBOSITY = (0, 3)
 
 

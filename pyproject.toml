@@ -21,7 +21,7 @@ sayit-session = "sayit_session.cli:main"
 include = ["sayit_session*"]
 
 [tool.setuptools.package-data]
-sayit_session = ["prompts/*.md", "kokoro/*.py", "kokoro/*.txt"]
+sayit_session = ["prompts/*.md", "kokoro/*.py", "kokoro/*.txt", "qwen/*.py", "qwen/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
