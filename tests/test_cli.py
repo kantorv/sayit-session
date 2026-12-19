@@ -244,7 +244,7 @@ def test_setup_takes_an_engine(capsys):
 def test_voices_list_one_engine_or_say_why(kokoro, capsys):
     sm.ensure_global()
     assert cli.main(["voices"]) == 2  # bare voices is gone
-    assert "voices list [ENGINE], or voices --play" in capsys.readouterr().err
+    assert "voices list [ENGINE], voices pick, or voices --play" in capsys.readouterr().err
     assert cli.main(["voices", "list", "piper"]) == 2
     assert "no engine 'piper'" in capsys.readouterr().err
     assert cli.main(["voices", "list", "kokoro"]) == 1  # not set up, nothing on its port

@@ -6,6 +6,7 @@
     sayit-session setup [ENGINE] [--models DIR] [--cpu | --gpu]   (no ENGINE: kokoro)
     sayit-session voices list [ENGINE]          the voices of the engines set up (or one engine's)
     sayit-session voices --play ENGINE:VOICE…   hear each say a sample, one after another
+    sayit-session voices pick                   choose each role's voice, with samples on a key
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
     sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
@@ -25,7 +26,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, paths, settings as sm, setup as setup_mod, transcript, tts
+from . import __version__, paths, picker as picker_mod, settings as sm, setup as setup_mod, transcript, tts
 from .core import Reader
 from .player import Deck, audio_argv, audio_command
 from .screen import TranscriptDeck
@@ -358,14 +359,20 @@ SAMPLE = "This is {name}. You wrote: I have went to the store yesterday. Better:
 
 
 def cmd_voices(a) -> int:
-    """voices list [ENGINE]: the voices; voices --play ENGINE:VOICE…: a sample of each, one after another (SES-32)."""
+    """voices list [ENGINE]: the voices; voices --play ENGINE:VOICE…: a sample of each, one after another (SES-32);
+    voices pick: choose each role's voice on a screen (SES-36)."""
+    if a.action == "pick":
+        if a.engine or a.play:
+            print("sayit-session: voices pick takes nothing more", file=sys.stderr)
+            return 2
+        return pick_voices()
     if a.play:
         if a.action or a.engine:
             print("sayit-session: voices list, or voices --play ENGINE:VOICE…, not both", file=sys.stderr)
             return 2
         return play_voices(a.play)
     if a.action != "list":
-        print("sayit-session: voices list [ENGINE], or voices --play ENGINE:VOICE…", file=sys.stderr)
+        print("sayit-session: voices list [ENGINE], voices pick, or voices --play ENGINE:VOICE…", file=sys.stderr)
         return 2
     if a.engine and a.engine not in tts.KINDS:
         print(f"sayit-session: no engine {a.engine!r} (there are: {', '.join(tts.KINDS)})", file=sys.stderr)
@@ -395,6 +402,68 @@ def cmd_voices(a) -> int:
         return 1
     print(paint("hear some: sayit-session voices --play kokoro:af_bella kokoro:bf_emma …; set one: sayit-session set "
                 "voices.teacher kokoro:af_bella@1.0", "dim"))
+    return 0
+
+
+def installed_engines(values: dict) -> dict[str, tts.Engine]:
+    """The engines set up here, or answering on their port, by name."""
+    out = {}
+    for name, kind in tts.KINDS.items():
+        e = kind(values["engines"][name])
+        if setup_mod.status(name)["ready"] or e.running():
+            out[name] = e
+    return out
+
+
+def pick_voices(engines: tts.Engines | None = None) -> int:
+    """Each role's voice chosen on a screen, samples on a key, the choices written into the global settings file. The
+    engines are started for it (and stopped after) unless they're given, started (init's)."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("sayit-session: voices pick needs a terminal; without one: sayit-session voices --play ENGINE:VOICE…, "
+              "then sayit-session set voices.ROLE ENGINE:VOICE", file=sys.stderr)
+        return 2
+    values, _ = sm.resolve(None)
+    own = engines is None
+    if own:
+        found = installed_engines(values)
+        if not found:
+            print("sayit-session: no engine is set up: sayit-session setup", file=sys.stderr)
+            return 1
+        print(paint(f"starting {', '.join(found)}…", "dim"), flush=True)
+        engines = tts.Engines(found)
+        engines.start()
+    sampler = None
+    try:
+        for e in engines.failed():
+            print(f"sayit-session: {e.reason}", file=sys.stderr)
+        voices = [{**v, "engine": name} for name, e in engines if e.state == "ready" for v in e.voices()]
+        if not voices:
+            return 1
+        current = {r: tts.parse_spec(values["voices"][r]) for r in picker_mod.ROLES}
+        suggested = {r: tts.parse_spec(sm.DEFAULTS["voices"][r]) for r in picker_mod.ROLES}
+        sampler = picker_mod.Sampler(engines, audio_command(saved=values["player"]["audio"]))
+        picker = picker_mod.VoicePicker(current, voices, suggested, sampler)
+        picker_mod.show(picker, paint)
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        if sampler is not None:
+            sampler.close()
+        if own:
+            engines.stop()
+    return save_voices(picker)
+
+
+def save_voices(picker) -> int:
+    changes = picker.changes() if picker.done == "save" else {}
+    for role, spec in changes.items():
+        sm.set_value(f"voices.{role}", str(spec))
+        print(f"voices.{role} = {str(spec)!r}  (was {picker.current[role]})")
+    if not changes:
+        print("the voices are as they were" + (" (nothing saved)" if picker.done == "quit" else ""))
+    else:
+        print(paint(f"in {home_short(str(paths.settings_file()))}; a running sayit-session takes them at its next "
+                    "start", "dim"))
     return 0
 
 
@@ -511,7 +580,8 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
         g.add_argument("--cpu", action="store_true", help="the CPU build")
     elif name == "voices":
         p.description = "the voices of the engines, and samples of them"
-        p.add_argument("action", nargs="?", choices=["list"], help="list the voices")
+        p.add_argument("action", nargs="?", choices=["list", "pick"],
+                       help="list: the voices; pick: choose each role's voice on a screen, with samples")
         p.add_argument("engine", nargs="?", help="only this engine's (e.g. kokoro)")
         p.add_argument("--play", nargs="+", metavar="ENGINE:VOICE",
                        help="each says a sample, in this order (kokoro:af_bella, or with a speed: kokoro:af_bella@1.2)")
