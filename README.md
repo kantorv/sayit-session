@@ -102,7 +102,16 @@ start: `sayit-session set verbosity.teacher 0`.
 
 ## Install
 
-From the checkout: make its environment once, then link the command into a folder on your PATH. The link runs the
+From PyPI, as a tool of its own (it needs nothing but Python 3.11+; each voice engine gets its own environment later):
+
+```bash
+uv tool install sayit-session        # or: pipx install sayit-session
+sayit-session init                   # the voice engines, then the voices
+```
+
+Upgrade: `uv tool upgrade sayit-session` (or `pipx upgrade sayit-session`). Releases: [RELEASING.md](RELEASING.md).
+
+From the checkout (to work on it): make its environment once, then link the command into a folder on your PATH. The link runs the
 checkout itself, so `git pull` updates it (and `uv pip install --python .venv/bin/python -e .` after a dependency
 changes):
 

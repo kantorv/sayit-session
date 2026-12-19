@@ -58,7 +58,7 @@ def test_qwen_setup_refuses_kokoros_models_folder(tmp_path):
 
 def test_qwen_has_its_own_settings():
     values, _ = sm.resolve()
-    assert values["engines"]["qwen"] == {"port": 31633, "device": "auto", "model": ""}
+    assert values["engines"]["qwen"] == {"port": sm.DEFAULTS["engines"]["qwen"]["port"], "device": "auto", "model": ""}
     sm.ensure_global()
     assert "[engines.qwen]" in paths.settings_file().read_text()
     assert sm.set_value("voices.teacher", "qwen:Aiden@1.1") == "qwen:Aiden@1.1"

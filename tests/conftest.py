@@ -94,6 +94,14 @@ def isolated(tmp_path, monkeypatch):
     (bin_dir / "verdicts.json").write_text("{}")
     monkeypatch.setenv("SAYIT_SESSION_CLAUDE", str(claude))
     monkeypatch.setenv("SAYIT_SESSION_PLAYER", "true")
+    # the engines' ports: free ones, never the real defaults, where the user's own engines may be answering
+    from sayit_session import settings as sm, setup
+    text = sm.GLOBAL_TEXT
+    for name, engine in sm.DEFAULTS["engines"].items():
+        port = setup.free_port()
+        text = text.replace(f"port = {engine['port']}", f"port = {port}")
+        monkeypatch.setitem(engine, "port", port)
+    monkeypatch.setattr(sm, "GLOBAL_TEXT", text)
     return tmp_path
 
 
