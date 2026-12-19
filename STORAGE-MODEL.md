@@ -23,6 +23,8 @@ Parts and speeds: several records for one line · 5 The session record · 6 What
 <data>/
 ├── models/<engine>/        kokoro/: kokoro-v1.0.onnx, voices-v1.0.bin      setup        354 MB (hard links here)
 ├── runtime/<engine>/       each engine's Python environment (kokoro/)      setup        153 MB (Kokoro's)
+│                           qwen/: Python 3.12, qwen-tts, torch (SES-33)    setup qwen   6.2 GB
+├── models/qwen/…           Qwen3-TTS-12Hz-0.6B-CustomVoice                 setup qwen   2.4 GB
 ├── cache/
 │   ├── audio/<key>.wav     every recording                                 voicing      429 MB after one day
 │   ├── rewrites/<key>.txt  replies rewritten for the ear                   the model    116 kB
@@ -66,7 +68,7 @@ audio_key(text, spec) = sha256(f"{spec.engine}\0{spec.voice}\0{spec.speed:g}\0{t
   new keys: the old recordings stay, unused.
 - **The text** is what's said: the rewrite for a reply, your words without `[quote]`/`[code]` for You, the
   Teacher's words. A new rewrite (another verbosity, another model) makes new keys too.
-- **The format** is Kokoro's: WAV, mono, 16-bit, 24 kHz, about 48 kB per second of speech, uncompressed.
+- **The format** is Kokoro's (and Qwen's): WAV, mono, 16-bit, 24 kHz, about 48 kB per second of speech, uncompressed.
 - Written through `<key>.part`, then renamed: a crash never leaves a half file under a real key. One lock per key
   (`Reader.key_locks`): the voicer, the player's worker and the prefetcher never voice the same key at once.
 - Nothing else is stored with a recording: no text, no session, no date but the file's own times.
@@ -144,8 +146,9 @@ minutes of speech. At 48 kB a second:
 | long replies (parts kept with the whole) | up to twice that |
 
 Text is negligible: rewrites, verdicts and session records together are under a megabyte. The models and the
-runtime are a fixed 500 MB (the model files are hard links when setup found them on the machine: they take no room
-twice, but a cleanup must never delete through them, section 8).
+runtime are a fixed 500 MB for Kokoro (the model files are hard links when setup found them on the machine: they
+take no room twice, but a cleanup must never delete through them, section 8), and 8.6 GB more with Qwen (`setup
+qwen`, SES-33: its model 2.4 GB, its environment with torch 6.2 GB).
 
 **Nothing is ever deleted today.** The recordings grow with every hour you listen, every speed you try, every voice
 you change.

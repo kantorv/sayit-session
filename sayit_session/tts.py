@@ -5,7 +5,7 @@ way over HTTP on localhost:
     GET  /options  {"voices": [{"id", "lang", "gender"}], "ranges": {"speed": [low, high]}, ...}
     POST /speak    {"text", "voice", "speed", "lang"?} -> {"audio": base64 WAV, "duration_s", ...}
 
-An engine kind (`Kokoro`, in KINDS by its name) knows only how to start its service; `Engine` does the rest: it uses
+An engine kind (`Kokoro`, `Qwen`, in KINDS by its name) knows only how to start its service; `Engine` does the rest: it uses
 a service already answering on the port, else starts one (setup made its Python and fetched its files) and stops it
 at the end. A voice names its engine: kokoro:af_heart@1.0 (`Spec`). `Engines` holds the ones a session's voices use.
 Standard library only.
@@ -292,7 +292,39 @@ class Kokoro(Engine):
                 "--port", str(self.port), "--device", self.device]
 
 
-KINDS: dict[str, type[Engine]] = {"kokoro": Kokoro}
+QWEN_MODEL = "Qwen3-TTS-12Hz-0.6B-CustomVoice"  # setup fetches it from Hugging Face (Qwen/…), into models/qwen/
+
+
+def qwen_model(setting: str = "") -> Path:
+    return Path(setting).expanduser() if setting else paths.models_dir("qwen") / QWEN_MODEL
+
+
+def qwen_gpu() -> bool:
+    """setup found an NVIDIA GPU for Qwen (it writes cpu or gpu)."""
+    p = paths.runtime_dir("qwen") / "variant.txt"
+    return p.exists() and p.read_text().strip() == "gpu"
+
+
+class Qwen(Engine):
+    """Qwen3-TTS (the 0.6B CustomVoice model: its built-in speakers are the voices), torch on the GPU:
+    qwen/qwen_service.py. It has no speed of its own: the service stretches what it says (SES-33)."""
+    name, title = "qwen", "Qwen"
+    start_timeout = 300.0  # torch and the model load slower than Kokoro
+
+    def auto_device(self) -> str:
+        return "cuda" if qwen_gpu() else "cpu"
+
+    def launch(self) -> list[str]:
+        python, model = paths.runtime_python(self.name), qwen_model(self.conf.get("model", ""))
+        if not python.exists():
+            raise EngineError(f"Qwen isn't set up: {self.setup_hint()}")
+        if not (model / "config.json").is_file():
+            raise EngineError(f"no Qwen model in {model}: {self.setup_hint()}")
+        return [str(python), str(paths.PACKAGE / "qwen" / "qwen_service.py"), "--model", str(model),
+                "--port", str(self.port), "--device", self.device]
+
+
+KINDS: dict[str, type[Engine]] = {"kokoro": Kokoro, "qwen": Qwen}
 
 
 class Engines:

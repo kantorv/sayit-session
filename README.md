@@ -6,6 +6,7 @@ voice, and a Teacher can point out the mistakes in your English as you work.
 
 ```bash
 sayit-session setup                 # once: Kokoro's files and its own Python environment, then a test sentence
+sayit-session setup qwen            # optional: Qwen3-TTS (0.6B, on the GPU) as a second engine, its voices qwen:Ryan …
 sayit-session engines               # the voice engines: set up or not, their device, running or not
 sayit-session                       # pick one of this folder's sessions (Enter: the newest), then listen
 sayit-session ~/projects/whatever   # pick one of that folder's sessions
@@ -18,7 +19,7 @@ sayit-session sessions              # the recent sessions
 sayit-session settings              # what's in effect, and where each value comes from
 sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
 sayit-session voices list           # every engine's voices (voices list kokoro: one engine's)
-sayit-session voices --play kokoro:af_bella kokoro:bf_emma   # hear each say a sample, before choosing
+sayit-session voices --play kokoro:af_bella qwen:Aiden   # hear each say a sample, before choosing
 sayit-session set voices.teacher kokoro:af_bella@1.0   # a role's voice: engine:voice@speed
 ```
 
