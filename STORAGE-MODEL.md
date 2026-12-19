@@ -116,7 +116,7 @@ of what was voiced at 1.0× (the voicer and the history voice at 1.0× first, th
 
 ```json
 {"turn": "<the reply's transcript entry id>",
- "rewrite": {"model": "haiku", "verbosity": 2, "scale": "0-3", "text": "…"},
+ "rewrite": {"model": "haiku", "verbosity": 2, "text": "…"},
  "verdict": {"level": 2, "type": "tense", "teacher": "…", "others": ["…"], "corrected": "…", "you": "…",
              "strayed": false},
  "teacher_model": "haiku", "teacher_verbosity": 2}
@@ -125,8 +125,8 @@ of what was voiced at 1.0× (the voicer and the history voice at 1.0× first, th
 - **Append only, the last line for a turn wins**: preparing a turn again (another verbosity) adds a line. A line cut
   short by a crash is skipped when reading.
 - **Restored at attach**, turn by turn in order (`Reader.restore`): the rewrite if its model and verbosity are the
-  ones in effect and it was made on the 0 to 3 scale (a line from before SES-28 has no `scale`: its verbosity was 1
-  to 5, so it's made again), the verdict if its model and verbosity are (none, from before: 2); the Teacher's memory of the session's mistake types is rebuilt as
+  ones in effect, the verdict if its model and verbosity are (SES-34: kept rewrites from before the 0 to 3 scale were
+  cleared from the data folder once, and the verdicts from then given their verbosity, 2); the Teacher's memory of the session's mistake types is rebuilt as
   the verdicts are applied. A line whose recording exists (section 3, at the voice's own speed) is marked voiced.
 - It holds **no audio keys**: what was voiced is found by computing the keys again from the texts and the current
   voices. Recordings at other speeds, parts, and recordings made with other voices can't be found from it.

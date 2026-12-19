@@ -42,7 +42,7 @@ A turn is said in this order:
 | Repository | Local git only for now; GitHub and a PyPI name later |
 | The engine | Its own setup (`sayit-session setup`): its own Kokoro environment and files, reusing files already on the machine |
 | Settings | One global file; `--preset FILE` (or a name in the presets folder) laid over it |
-| Verbosity (2026-12-14, SES-28) | Sayit's scale for the Reader and the Teacher: 0 the fewest words (still correct sentences), 1 brief, 2 as now, 3 more descriptive; the Reader's 1 to 5 moved onto it (an old value is read, mapped); `sayit-session set` writes a setting |
+| Verbosity (2026-12-14, SES-28) | Sayit's scale for the Reader and the Teacher: 0 the fewest words (still correct sentences), 1 brief, 2 as now, 3 more descriptive; the Reader's 1 to 5 moved onto it; `sayit-session set` writes a setting. No compatibility with old schemes while we're the only user (2026-12-19, SES-34): an old `[read] verbosity` is an unknown setting |
 
 ## 3. How it works
 

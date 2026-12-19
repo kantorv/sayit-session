@@ -6,8 +6,7 @@ shape, holding only what it changes: `--preset NAME` is <config>/presets/NAME.to
 VALUE` writes one into the global file, keeping the rest of it (comments too).
 
 How much each role says (SES-28, the scale of Sayit's AET-101): [verbosity] reader and teacher, 0 the fewest words, 1
-brief, 2 as described (the default), 3 more descriptive. An older file's [read] verbosity (1 to 5) is still read, as
-the reader's: 1 -> 0, 2 -> 1, 3 -> 2, 4 and 5 -> 3; a [verbosity] reader in the same file wins.
+brief, 2 as described (the default), 3 more descriptive.
 """
 from __future__ import annotations
 
@@ -66,7 +65,6 @@ TYPES = {"read.model": str, "verbosity.reader": int, "verbosity.teacher": int, "
          "voices.reader": str, "voices.you": str, "voices.teacher": str, "engine.port": int, "engine.device": str,
          "engine.models": str, "player.speed": float, "player.audio": str}
 VERBOSITY = (0, 3)
-OLD_READ_VERBOSITY = {1: 0, 2: 1, 3: 2, 4: 3, 5: 3}  # [read] verbosity, 1 to 5 before SES-28
 
 
 class SettingsError(Exception):
@@ -117,28 +115,12 @@ def check_value(key: str, value):
     return value
 
 
-def old_read_verbosity(value) -> int:
-    if isinstance(value, bool) or value not in OLD_READ_VERBOSITY:
-        raise SettingsError(f"[read] verbosity (the old scale, 1 to 5) is 1 to 5, not {value!r}; it's now "
-                            "[verbosity] reader, 0 to 3")
-    return OLD_READ_VERBOSITY[value]
-
-
 def lay(values: dict, sources: dict, data: dict, source: str):
     for section, body in data.items():
         if not isinstance(body, dict):
             raise SettingsError(f"{source}: {section} should be a [{section}] section")
         for key, value in body.items():
             full = f"{section}.{key}"
-            if full == "read.verbosity":  # an older file's: the reader's, unless the file has the new one too
-                if "reader" in (data.get("verbosity") or {}):
-                    continue
-                try:
-                    values["verbosity"]["reader"] = old_read_verbosity(value)
-                except SettingsError as e:
-                    raise SettingsError(f"{source}: {e}") from None
-                sources["verbosity.reader"] = source
-                continue
             try:
                 values.setdefault(section, {})[key] = check_value(full, value)
             except SettingsError as e:
@@ -166,8 +148,7 @@ def parse_value(key: str, text: str):
     """A value typed on the command line, as its setting's type: on/off/true/false, a number, or text."""
     kind = TYPES.get(key)
     if kind is None:
-        hint = " (the reader's is verbosity.reader, 0 to 3)" if key in ("read.verbosity", "verbosity.read") else ""
-        raise SettingsError(f"unknown setting {key!r}{hint}; known: {', '.join(TYPES)}")
+        raise SettingsError(f"unknown setting {key!r}; known: {', '.join(TYPES)}")
     if kind is bool:
         word = text.strip().lower()
         if word in ("on", "true", "yes", "1"):
@@ -203,7 +184,7 @@ def comment_of(rest: str) -> str:
 
 def set_value(key: str, text: str, p: Path | None = None):
     """Write one setting into the global file (written first if it's missing), keeping everything else, comments too.
-    Setting the reader's verbosity drops an old [read] verbosity, so the file says it once. Returns the typed value."""
+    Returns the typed value."""
     value = parse_value(key, text)
     p = p or ensure_global()
     section, _, name = key.partition(".")
@@ -222,8 +203,6 @@ def set_value(key: str, text: str, p: Path | None = None):
             return None
         return next((i for i in range(start + 1, end) if re.match(rf"^\s*{re.escape(nm)}\s*=", lines[i])), None)
 
-    if key == "verbosity.reader" and (old := find("read", "verbosity")) is not None:
-        del lines[old]
     line = f"{name} = {toml_value(value)}"
     at = find(section, name)
     if at is not None:

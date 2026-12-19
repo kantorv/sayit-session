@@ -15,7 +15,7 @@ import tempfile
 
 from . import paths
 
-VERBOSITY = (0, 3)  # 0 the headline, 1 brief, 2 faithful, 3 explained (1 to 5 before SES-28)
+VERBOSITY = (0, 3)  # 0 the headline, 1 brief, 2 faithful, 3 explained
 
 
 class ModelError(Exception):
