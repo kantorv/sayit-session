@@ -9,9 +9,12 @@ code copied from them is ours now (each copy says where it came from).
 
 ## Git
 
-Local repository only for now (no remote). `main` holds releases, `development` is where work lands; a feature gets
-a branch `feature/<slug>` from `development`, merged back with `git merge --no-ff` once its tests pass. Commit after
-each logical change. Bump a card (`status`, `updated`) in the same commit that changes its state. `HANDOFF.md` is
+A private GitHub repository (`origin`, kantorv/sayit-session). `main` holds releases, `development` is where work
+lands. Each card gets a branch `feature/<card id>-<slug>` (`feature/SES-31-tts-engines`) and a pull request into
+`development` once its tests pass (the user merges; never merge it yourself). A card that builds on another's open
+branch branches from it and its pull request targets that branch (stacked). Commit after each logical change.
+The user's `sayit-session` command runs this checkout's code (an editable install): do branch work in a git worktree
+(`../sayit-session-wt`, its own `.venv`) and leave this checkout on `development`. Bump a card (`status`, `updated`) in the same commit that changes its state. `HANDOFF.md` is
 committed: update it when the work stops.
 
 ## Code

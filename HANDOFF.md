@@ -1,43 +1,41 @@
 # Where the work stands, and what comes next
 
-Handoff written 2026-12-11, about 02:40. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
+Handoff written 2026-12-19, about 17:30. Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why, the decisions),
 `ARCHITECTURE.md` (how it's built), `STORAGE-MODEL.md` (what's kept on disk), then this file. Backlog: `KANBAN.jsonl`
 (cards `SES-n`). To resume: "Read HANDOFF.md and continue."
 
-## Where we stopped
+## Where we stopped (2026-12-19)
 
-Nothing is half-done. All on `development`, 58 tests passing; `main` has only the first commit (no release yet).
-sayit-session 0.1.0 was built on 2026-12-10 (SES-1), then shaped by the user's feedback while they ran it on a real
-session (the jira-sdlc one, `491c10ed`), each item a card, done:
+Four cards built, each on its own branch with a pull request, all in `review`, stacked (merge in this order; GitHub
+retargets the next one when a merged branch is deleted, else retarget it to `development` by hand):
 
-| Card | What |
-|---|---|
-| SES-2 | the Teacher talks about one mistake; the others are shown ("also fixed"), not said |
-| SES-3, SES-4 | the transcript view: a row per spoken line, the line playing lit, its words running in the row |
-| SES-5 | keys: ↑ ↓ lines, ← → sentences, + − speed |
-| SES-6, SES-18 | each line's state as an icon (● ○ ⋯ ◌ ▶ ❚❚ – ✗); the bar says it in words |
-| SES-17 | a turn is You (as written), Teacher, Corrected (in your voice), Reader, all spoken |
-| SES-19 | a dim line between replies |
-| SES-20 | `[quote]` and `[code]` placeholders, not spoken |
-| SES-21 | fix: ↑ bounced back when the line above had nothing to say |
-| SES-22 | a restart keeps what was done per session (`<data>/sessions/<id>.jsonl`) |
-| SES-23 | an expanded view on `x`: every line's whole text, wrapped at words (closes SES-14) |
-| SES-24 | fix: system events (a background agent's task-notification) were taken as your messages |
-| SES-25 | fix: expanded, Teacher and You rows didn't light the word being said |
-| SES-28 | (2026-12-14) verbosity 0 to 3 for the Reader and the Teacher (Sayit's AET-101 scale; an old `[read] verbosity` is mapped), `-v N` / `-v teacher=N`, and `sayit-session set KEY VALUE` |
+| PR | Card | Branch | What |
+|---|---|---|---|
+| #1 | SES-34 | `feature/SES-34-drop-old-verbosity` → development | the old `[read] verbosity` (1–5) is an unknown setting; kept rewrites carry no `scale` (our data cleaned once: 295 old rewrites dropped; backup `/tmp/sayit-session-sessions-backup-2026-12-19.tgz`) |
+| #2 | SES-31 | `feature/SES-31-tts-engines` → #1 | TTS engines behind one protocol; voices `engine:voice@speed`; `[engines.NAME]`; `sayit-session engines`; `setup [ENGINE]` |
+| #3 | SES-32 | `feature/SES-32-voices-list-play` → #2 | `voices list [ENGINE]`, `voices --play ENGINE:VOICE…` |
+| #4 | SES-33 | `feature/SES-33-qwen-engine` → #3 | a local Qwen engine (Qwen3-TTS 0.6B CustomVoice, GPU, WSOLA for the speed); already set up on this machine |
 
-Also written: `STORAGE-MODEL.md` (2026-12-11, the user's ask): how data is stored, parts and speeds, what it costs,
-and the design of `storage` and `clean` (SES-15).
+Branch work happens in the worktree `../sayit-session-wt` (on `feature/SES-33-qwen-engine`, its own `.venv`); this
+checkout stays on `development`, because the user's `sayit-session` runs its code. 94 tests pass on SES-33 (4 skipped:
+the WSOLA tests need numpy, they pass in Qwen's own environment).
 
-**Waiting on the user:** to restart their running sayit-session (`q`, then start it again) to get everything up to
-SES-28; to say whether space still does nothing on a PAUSED line (SES-7). The command is installed (SES-10, a link
-in `~/.local/bin`, made by the user). Offered, not answered: remembering the view as a setting (SES-26).
+**Waiting on the user:** to review and merge #1–#4. **Then, at once** (the new code refuses the old file): our
+`~/.config/sayit-session/settings.toml` needs its voices as `kokoro:af_heart@1.0` … and `[engine]` renamed
+`[engines.kokoro]` (PR #2 shows the text); ask, then edit it. The user was choosing a teacher voice (`af_bella` was
+the first idea): `sayit-session voices --play kokoro:af_bella qwen:Aiden …` once merged. After merging: remove the
+worktree (`git worktree remove ../sayit-session-wt`) and the merged branches.
+
+Earlier (up to 2026-12-14): SES-2 … SES-30 done (see KANBAN); still waiting from then: whether space does nothing on a
+PAUSED line (SES-7); offered, not answered: remembering the view as a setting (SES-26).
 
 ## How we work (agreed with the user)
 
-- Commit after each logical change without asking; a feature on `feature/<slug>` from `development`, merged back
-  with `git merge --no-ff` when its tests pass. Local repository only (no remote): never create one without the
-  user's word (SES-11). `main` only on the user's word.
+- Commit after each logical change without asking; a card on `feature/<card id>-<slug>`, in the worktree, pushed,
+  with a pull request into `development` (or the branch it builds on); the user merges (2026-12-19). `main` only on
+  the user's word.
+- No compatibility with old schemes while the user is the only user (2026-12-19): change settings and formats
+  freely, then fix our own files once.
 - Product questions go to the user with a recommendation (AskUserQuestion worked well; they picked every
   recommended option on 2026-12-10).
 - Real-model checks (Haiku, Kokoro) are fine on this machine, read-only on the user's sessions; never play sound
@@ -84,8 +82,9 @@ Icons: ● voiced ○ not yet ⋯ preparing ◌ voicing ▶ playing ❚❚ pause
 
 ## Environment
 
-- This machine: Kokoro runs on the CPU (`nvidia-smi` fails: a driver/library version mismatch). The model files are
-  hard links to `~/projects/talking-head.dev/talking-head-tts/models/kokoro`.
+- This machine: an RTX 4060 Laptop GPU, 8 GB (`nvidia-smi` works again on 2026-12-19). Kokoro is still set up for
+  the CPU (`setup kokoro --gpu` would change it: SES-12); Qwen runs on the GPU (~2.3 GB, loads in 3.6 s, faster than
+  real time). Kokoro's model files are hard links to `~/projects/talking-head.dev/talking-head-tts/models/kokoro`.
 - Sayit (`~/projects/aiengtrainer`) is a separate project with its own HANDOFF.md; its Kokoro uses port 31622, ours
   31632, so both can run.
 - `claude -p --model haiku` answers in 2–4 s; a reply prepared in ~4 s; Kokoro voices a line in 1.5–5 s on the CPU.
