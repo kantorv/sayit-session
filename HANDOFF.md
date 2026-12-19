@@ -21,7 +21,12 @@ added; the old one in `/tmp/settings.toml.before-SES-31`). The worktree and the 
 the five merged branches are still on GitHub (the user's to delete). 94 tests pass, 4 skipped (the WSOLA tests need
 numpy; they pass in Qwen's own environment).
 
-**Waiting on the user:** choosing a teacher voice (`af_bella` was the first idea): `sayit-session voices --play
+**In review (2026-12-19, evening):** SES-36 `voices pick` (PR #6) and SES-35 `sayit-session init` (PR #7, built on
+#6 but targeting `development`, so merge #6 first). Branch work is in the worktree `../sayit-session-wt` (on
+`feature/SES-35-init`); remove it once both are merged. Seen once: `tests/test_screen.py::test_frame_lights_the_line_playing`
+fails now and then (a timing flake, older than these).
+
+**Waiting on the user:** to merge #6, then #7; choosing a teacher voice (`af_bella` was the first idea): `sayit-session voices --play
 kokoro:af_bella qwen:Aiden …`, then `sayit-session set voices.teacher …`. A stacked set of pull requests: merge
 with a merge commit and delete each branch after merging, or the next one merges into it (what happened with #2–#4).
 
