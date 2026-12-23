@@ -108,6 +108,7 @@ class Reader:
         self.source: transcript.Transcript | None = None
         self.store: SessionStore | None = None
         self.indexes: dict[str, storage.AudioIndex] = {}  # by session: a line of one we've left may still be voicing
+        self.held: list = []  # the locks that keep a clean off what's being played (storage.hold)
         self.seen: list[str] = []      # the mistake types made in this session (the Teacher's repeats)
         self.since_upgrade = 99        # messages since the Teacher last offered an upgrade
         self.key_locks: dict[str, threading.Lock] = {}
@@ -132,11 +133,12 @@ class Reader:
         self.detach()
         src = transcript.Transcript(path)
         info = transcript.session_info(src.path)
+        self.held = storage.hold(src.session)
         store = SessionStore(src.session)
         kept = store.load()
         with self.lock:
             self.session, self.source, self.store = info, src, store
-            self.indexes[src.session] = storage.AudioIndex(src.session)
+            self.indexes[src.session] = storage.AudioIndex(src.session)  # read again: it may have been cleaned
             self.seen, self.since_upgrade = [], 99
             self.turns = [self.make_turn(r) for r in src.history()]
             for turn in self.turns:  # in order: the Teacher's memory of your mistakes is rebuilt as it was
@@ -149,6 +151,8 @@ class Reader:
         if self.source is not None:
             self.source.stop()
         self.source = None
+        while self.held:
+            self.held.pop().close()
 
     def make_turn(self, rec: dict) -> dict:
         said = rec.get("said") or ""

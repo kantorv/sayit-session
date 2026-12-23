@@ -25,6 +25,7 @@ sayit-session ea55 --you --teacher  # your messages too, and the Teacher
 sayit-session --preset english      # a settings preset laid over your global settings
 sayit-session sessions              # the recent sessions
 sayit-session storage               # the room the recordings and engines take (storage ea55: one session's)
+sayit-session clean --older-than 14d --dry-run   # what removing the recordings not heard for 14 days would free
 sayit-session settings              # what's in effect, and where each value comes from
 sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
 sayit-session voices list           # every engine's voices (voices list kokoro: one engine's)
@@ -108,6 +109,26 @@ preset).
 described (the default), `3` more descriptive. For the Reader: `0` headline, `1` brief, `2` faithful, `3` explained.
 For the Teacher, only how long it talks, never what it corrects. `-v 1` sets both, `-v teacher=0` one; for every
 start: `sayit-session set verbosity.teacher 0`.
+
+## Recordings and disk room
+
+Every line voiced is kept as a WAV (about 170 MB for an hour of speech), so it plays again at once. `sayit-session
+storage` shows the room it takes; `sayit-session clean` removes one of these at a time. It says what goes and asks
+first (`--yes`: no question; `--dry-run`: only says). A line whose recording is gone is voiced again when you next
+hear it.
+
+| Command | Removes |
+|---|---|
+| `clean SESSION` | all that's kept for a session, but for recordings it shares with others (`--audio`: its recordings only) |
+| `clean --gone` | the same, for every session whose transcript Claude Code removed |
+| `clean --redundant` | the parts of long lines whose whole is there too |
+| `clean --speeds` | the copies at another speed than the voice's own |
+| `clean --older-than 14d` | recordings not made or heard for that long (`12h`, `14d`, `2w`) |
+| `clean --orphans` | recordings in no session's list (those made by 0.1.0, mostly) |
+| `clean --all` | every recording, rewrite, verdict and session record |
+
+The settings, the engines and Claude Code's transcripts are never touched. A session being played isn't cleaned: quit
+it first.
 
 ## Install
 
