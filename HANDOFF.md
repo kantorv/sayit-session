@@ -7,19 +7,17 @@ To resume: "Read HANDOFF.md and continue."
 
 ## Where we stopped
 
-**SES-15 (storage) is built and in review**; the user wants no automatic deletion at all (2026-12-23), so the `[storage]`
-limits were dropped. Two pull requests into `development` wait for the user, in this order (worktree `../sayit-session-wt`):
-`feature/SES-15-storage` (#11: the per-session audio index, last-heard times, `sayit-session storage`), then
-`feature/SES-15-clean` (`sayit-session clean`; it holds #11's commits until that's merged). The user's data: 3.0 GB of
-recordings, all in no session's list (made before the index): `clean --orphans` or `--older-than` frees them, the
-user's to run. A sayit-session started before this code holds no lock: quit it before a clean.
+Nothing is half-done. **SES-15 (storage) is done**, merged 2026-12-23 (#11, #12): which recordings are each session's,
+`sayit-session storage` and `sayit-session clean`. The user wants no automatic deletion at all: recordings go only
+when they run `clean`. Not released yet (after 0.1.0). Their 3.0 GB of recordings are still there, theirs to clean
+(suggested: `sayit-session clean --older-than 10d`, 2.6 GB on 2026-12-23).
 
 sayit-session **0.1.0 is released** (2026-12-19): on PyPI as `sayit-session`
 (`uv tool install sayit-session && sayit-session init`) and as the GitHub Release `v0.1.0`; `main` holds it.
 `development` is pushed (its tip is always CI's latest dev stamp, `0.1.0-dev.N`). The last change was the
 README's Install section (`26a532b`), which PyPI's page will show from the next release.
 
-The user chose SES-15 on 2026-12-23. The backlog's other open cards are in "To do" below.
+No next task is chosen yet. The backlog's open cards are in "To do" below.
 
 ## How we work (agreed with the user)
 
@@ -47,13 +45,13 @@ The user chose SES-15 on 2026-12-23. The backlog's other open cards are in "To d
 ## Git state
 
 - Pushed: `development` (tip: CI's latest `chore(dev): 0.1.0-dev.N`), `main` at `5b65918` (`v0.1.0`). Nothing
-  uncommitted, no stash, two worktrees (this checkout, and SES-15's).
-- On GitHub, merged and not deleted: 10 branches (`feature/SES-31-…` to `feature/SES-38-…`,
-  `feature/SES-31-33-into-development`). Locally, 16 old `feature/*` and `fix/*` branches, all merged.
+  uncommitted, no stash, one worktree (this checkout).
+- On GitHub, merged and not deleted: 12 branches (`feature/SES-31-…` to `feature/SES-38-…`,
+  `feature/SES-31-33-into-development`, `feature/SES-15-storage`, `feature/SES-15-clean`). Locally, 16 old `feature/*` and `fix/*` branches, all merged.
 
 ## Open decisions (waiting on the user)
 
-1. Delete the 10 merged feature branches on GitHub (offered three times, not answered), and the 16 merged local ones?
+1. Delete the 12 merged feature branches on GitHub (offered three times, not answered), and the 16 merged local ones?
    Recommended, not yet agreed: yes, all merged (`git branch -d` refuses anything that isn't).
 2. Switch Kokoro to the GPU build (SES-12)? `sayit-session setup kokoro` would do it now that `nvidia-smi` works: a
    fresh setup on this machine voiced 2 s of speech in 0.1 s on cuda. Their Kokoro is still the CPU build.
@@ -82,8 +80,7 @@ their teacher voice is now `kokoro:af_bella@1`. Both engines are set up on this 
 1. Answer the open decisions above.
 2. SES-8 (P2): say your message (and the Teacher) as soon as it's sent, not after the reply.
 3. SES-9 (P2): follow a folder's new sessions (after `/clear` or a new `claude`).
-4. SES-15 (P2), in review: nothing left to build; done once #11 and #12 are merged.
-5. Later (P3): SES-12 (Kokoro on the GPU), SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-26, SES-27.
+4. Later (P3): SES-12 (Kokoro on the GPU), SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-26, SES-27.
 
 ## Environment and gotchas
 
