@@ -9,6 +9,7 @@
     sayit-session voices --play ENGINE:VOICE…   hear each say a sample, one after another
     sayit-session voices pick [ENGINE]          choose each role's voice from one engine, hearing them
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
+    sayit-session storage [SESSION]             the room everything kept takes: by kind and by session, or one session's
     sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
 Standard library only: it runs with any Python 3.11+.
@@ -27,7 +28,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, paths, picker as picker_mod, settings as sm, setup as setup_mod, transcript, tts
+from . import __version__, paths, picker as picker_mod, settings as sm, setup as setup_mod, storage, \
+    transcript, tts
 from .core import Reader
 from .player import Deck, audio_argv, audio_command
 from .screen import TranscriptDeck
@@ -670,7 +672,7 @@ def cmd_settings(a) -> int:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
                                 epilog="also: sayit-session init | sessions | engines | setup | voices | settings | "
-                                       "set (each with --help)")
+                                       "storage | set (each with --help)")
     p.add_argument("session", nargs="?", metavar="FOLDER | SESSION",
                    help="a folder: pick from its sessions (default: this folder; . is this folder too); or a session "
                         "id, or a unique prefix of one")
@@ -720,11 +722,103 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
                        help="each says a sample, in this order (kokoro:af_bella, or with a speed: kokoro:af_bella@1.2)")
     elif name == "settings":
         p.add_argument("--preset", help="show it laid over the global file")
+    elif name == "storage":
+        p.description = "the room everything kept takes, by kind and by session; nothing is changed"
+        p.add_argument("session", nargs="?", help="only this session's recordings (an id or a unique prefix of one)")
     elif name == "set":
         p.description = "write one setting into the global file (comments kept); sayit-session settings lists them"
         p.add_argument("key", help="section.name, e.g. verbosity.reader, voices.teacher, engines.kokoro.port")
         p.add_argument("value", help="on/off for a switch, a number, or text")
     return p
+
+
+# the storage (STORAGE-MODEL.md)
+def room(n: float) -> str:
+    """Bytes, a little text not said as 0 MB."""
+    return f"{n / 1e6:.1f} MB" if n < 1e7 else setup_mod.human(n)
+
+
+def spoken_time(seconds: float) -> str:
+    m = round(seconds / 60)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
+def counted(t: dict) -> str:
+    return f"{room(t['bytes'])} ({t['count']})"
+
+
+def kinds_line(kinds: dict, redundant: dict) -> str:
+    """whole 230 MB (120) · parts 120 MB (90), 96 MB redundant · other speeds 79 MB (41)"""
+    return (f"whole {counted(kinds['whole'])} · parts {counted(kinds['part'])}"
+            + (f", {room(redundant['bytes'])} redundant" if redundant["count"] else "")
+            + f" · other speeds {counted(kinds['tempo'])}")
+
+
+def engine_rooms(folder: Path) -> str:
+    """The room each engine's folder takes: "kokoro 153 MB (all of it linked elsewhere) · qwen 2.4 GB"."""
+    out = []
+    for p in sorted(folder.iterdir()) if folder.is_dir() else []:
+        size, linked = storage.folder_room(p)
+        out.append(f"{p.name} {room(size)}" + (f" ({room(linked)} linked elsewhere)" if linked else ""))
+    return " · ".join(out) or "none"
+
+
+def where_from(s: dict) -> str:
+    """A kept session's title and folder, from its transcript."""
+    if s["transcript"] is None:
+        return paint("(transcript gone)", "warn")
+    try:
+        info = transcript.session_info(s["transcript"])
+    except OSError:
+        return paint("(transcript gone)", "warn")
+    return f"{info['title'] or '(no title yet)'}  {paint(home_short(info['cwd']), 'dim')}"
+
+
+def cmd_storage(a) -> int:
+    kept = storage.survey()
+    if a.session:
+        return session_storage(a.session, kept["sessions"])
+    files, data = kept["files"], paths.data_home()
+    total, linked = storage.folder_room(data)
+    print(f"data      {home_short(str(data))}  {room(total)}, {setup_mod.human(setup_mod.free_disk())} free on the disk")
+    print(f"models    {engine_rooms(data / 'models')}")
+    print(f"runtime   {engine_rooms(data / 'runtime')}")
+    if linked:
+        print(paint("          linked elsewhere: files shared with another folder (uv's cache, another copy of a model); "
+                    "removing ours frees nothing of them", "dim"))
+    print(f"audio     {room(sum(f['bytes'] for f in files.values()))}  {len(files)} recordings · "
+          f"{spoken_time(sum(f['seconds'] for f in files.values()))} of speech")
+    print(f"          {kinds_line(kept['kinds'], kept['redundant'])}")
+    if kept["orphans"]["count"]:
+        print(f"          in no session's list: {counted(kept['orphans'])}")
+    text = sum(storage.folder_room(data / p)[0] for p in ("cache/rewrites", "cache/teacher", "sessions"))
+    print(f"text      {room(text)}  the rewrites, the Teacher's verdicts, the session records")
+    if kept["sessions"]:
+        print("\n" + paint("sessions, the most room first", "bold"))
+    for s in kept["sessions"]:
+        used = ago(s["used"]) if s["used"] else "–"
+        print(f"  {s['id'][:8]}  {room(s['bytes']):>7}  {len(s['keys']):>4} rec.  {s['prepared']:>3} prepared  "
+              f"{used:>11}  {where_from(s)}")
+    return 0
+
+
+def session_storage(prefix: str, sessions: list[dict]) -> int:
+    hits = [s for s in sessions if s["id"].startswith(prefix)]
+    if len(hits) != 1:
+        print("sayit-session: " + (f"{prefix!r} matches {len(hits)} sessions; give more of the id" if hits else
+                                    f"nothing is kept for a session {prefix!r} (sayit-session storage lists them)"),
+              file=sys.stderr)
+        return 2
+    (s,) = hits
+    print(f"{s['id']}  {where_from(s)}")
+    replies = len(transcript.Transcript(s["transcript"]).history()) if s["transcript"] else None
+    print("  " + (f"{replies} repl{'y' if replies == 1 else 'ies'} · " if replies is not None else "")
+          + f"{s['prepared']} prepared · {len(s['keys'])} recordings, {room(s['bytes'])}"
+          + (f" · last made or heard {ago(s['used'])}" if s["used"] else ""))
+    print(f"  {kinds_line(s['kinds'], s['redundant'])}")
+    if s["shared"]["count"]:
+        print(f"  shared with other sessions: {counted(s['shared'])}")
+    return 0
 
 
 def cmd_set(a) -> int:
@@ -739,7 +833,8 @@ def cmd_set(a) -> int:
 
 
 COMMANDS = {"sessions": cmd_sessions, "init": cmd_init, "engines": cmd_engines, "setup": cmd_setup,
-            "voices": cmd_voices, "settings": cmd_settings, "set": cmd_set}
+            "voices": cmd_voices, "settings": cmd_settings, "storage": cmd_storage,
+            "set": cmd_set}
 
 
 def main(argv: list[str] | None = None) -> int:

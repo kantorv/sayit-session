@@ -24,6 +24,7 @@ sayit-session ea55d16c              # that session (an id or a unique prefix of 
 sayit-session ea55 --you --teacher  # your messages too, and the Teacher
 sayit-session --preset english      # a settings preset laid over your global settings
 sayit-session sessions              # the recent sessions
+sayit-session storage               # the room the recordings and engines take (storage ea55: one session's)
 sayit-session settings              # what's in effect, and where each value comes from
 sayit-session set verbosity.teacher 0   # change one setting (written into the global file)
 sayit-session voices list           # every engine's voices (voices list kokoro: one engine's)

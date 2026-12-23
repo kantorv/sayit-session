@@ -107,6 +107,7 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `kokoro/kokoro_service.py` | the Kokoro service | run by its own Python; imports nothing of ours |
 | `qwen/qwen_service.py` | the Qwen service: Qwen3-TTS 0.6B CustomVoice, `stretch` (WSOLA) for the speed | run by its own Python (qwen-tts, torch); imports nothing of ours |
 | `setup.py` | per engine (`SETUPS`, `STATUS`): model files (linked or downloaded, checksums), the environment (uv), a test sentence; `Report` (lines, a bar, a spinner), `watch` (a command run while its folder's size is shown); for init: `ENGINES` (what each takes), `gpu`, `free_disk`, `recommend`, `machine` (the checks) | |
+| `storage.py` | `AudioIndex` (which recordings are a session's), `survey` (the room by kind and by session), `folder_room` (hard links told apart) | `sayit-session storage`; the design, and what's not built yet: STORAGE-MODEL.md |
 | `settings.py` | defaults, the global file, presets, flags; types checked (a voice parsed as `engine:voice@speed`); names of two or three parts (`engines.kokoro.port`: `get`, `put`, `flat`); `set_value` (`sayit-session set`), comments kept | |
 | `paths.py` | every folder, each movable by a variable | |
 | `prompts/` | `reader.md` (the rewrite, verbosity 0–3, from Sayit), `teacher.md` (the rubric; `<verbosity>` 0–3: how long it talks) | package data |
@@ -125,9 +126,11 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `cache/rewrites/<key>.txt` | the rewrites for the ear |
 | `cache/teacher/<key>.json` | the Teacher's verdicts (before `settle`) |
 | `sessions/<session id>.jsonl` | what was done for each turn of a session: its rewrite (with the model and verbosity) and the Teacher's verdict (with its model and verbosity); a line per prepared turn, the last one wins (`core.SessionStore`) |
+| `sessions/<session id>.audio.jsonl` | the recordings made or used for a session, a line each: whole, part or another speed (`storage.AudioIndex`, written by `Reader.list_recording`) |
 | `logs/<engine>.log` | an engine's service's output (`kokoro.log`) |
 
-Nothing is ever deleted yet (KANBAN: a wipe command). The turns themselves aren't stored: the transcript is the
+Nothing is ever deleted yet (KANBAN SES-15: `clean`, next); `sayit-session storage` shows the room it takes. A
+recording's modified time is when it was last made or heard (`Playback.play` touches it). The turns themselves aren't stored: the transcript is the
 record, read again at each attach; `sessions/` keeps only what preparing them found.
 
 ## 6. The screen
@@ -190,6 +193,7 @@ text (`TranscriptDeck.frame`).
 | what the transcript yields | `transcript/last_message.py` (and its records in `transcript/__init__.record`) |
 | keys | `player.Deck.key`, `cli.View.on_key`; the help in `cli.KEYS_HELP`, the hints, README |
 | the screen | `screen.py` (rows, frame), `cli.View.lines` (the banner), `player.Deck.status_line` |
+| what's kept on disk, the room it takes | `storage.py`, `cli.cmd_storage`; STORAGE-MODEL.md |
 | a setting | `settings.DEFAULTS`, `TYPES`, `GLOBAL_TEXT`, `check_value`; DESIGN.md §4 |
 | the voice engine | `tts.Kokoro`, `kokoro/`, `tts.Qwen`, `qwen/`, `setup.py` |
 | the package, releases | `pyproject.toml` (its `version` line: CI's), `.github/workflows/`, `tests/test_packaging.py`, RELEASING.md |
