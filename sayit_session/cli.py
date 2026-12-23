@@ -10,6 +10,8 @@
     sayit-session voices pick [ENGINE]          choose each role's voice from one engine, hearing them
     sayit-session settings [--preset NAME]      what's in effect, and where each value comes from
     sayit-session storage [SESSION]             the room everything kept takes: by kind and by session, or one session's
+    sayit-session clean WHAT [--dry-run | --yes]   remove recordings: SESSION [--audio], --gone, --redundant, --speeds,
+                                                --older-than 14d, --orphans, --all
     sayit-session set KEY VALUE                 one setting written into the global file (verbosity.teacher 0)
 
 Standard library only: it runs with any Python 3.11+.
@@ -672,7 +674,7 @@ def cmd_settings(a) -> int:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sayit-session", description=__doc__.split("\n")[0],
                                 epilog="also: sayit-session init | sessions | engines | setup | voices | settings | "
-                                       "storage | set (each with --help)")
+                                       "storage | clean | set (each with --help)")
     p.add_argument("session", nargs="?", metavar="FOLDER | SESSION",
                    help="a folder: pick from its sessions (default: this folder; . is this folder too); or a session "
                         "id, or a unique prefix of one")
@@ -725,6 +727,24 @@ def sub_parser(name: str) -> argparse.ArgumentParser:
     elif name == "storage":
         p.description = "the room everything kept takes, by kind and by session; nothing is changed"
         p.add_argument("session", nargs="?", help="only this session's recordings (an id or a unique prefix of one)")
+    elif name == "clean":
+        p.description = ("remove what's kept, one of these at a time: it says what goes and how much, then asks. Never "
+                         "the settings, the engines, their models or a transcript; a recording removed is voiced again "
+                         "when you next hear its line")
+        p.add_argument("session", nargs="?", help="all that's kept for this session (an id or a unique prefix of one), "
+                                                  "but for the recordings it shares with others")
+        p.add_argument("--audio", action="store_true", help="with SESSION: its recordings only, not its rewrites and "
+                                                            "the Teacher's verdicts")
+        p.add_argument("--gone", action="store_true", help="the same, for every session whose transcript Claude Code "
+                                                           "removed")
+        p.add_argument("--redundant", action="store_true", help="the parts of long lines whose whole is there too")
+        p.add_argument("--speeds", action="store_true", help="the copies at another speed than the voice's own")
+        p.add_argument("--older-than", metavar="AGE", help="recordings not made or heard for that long: 12h, 14d, 2w")
+        p.add_argument("--orphans", action="store_true", help="recordings in no session's list")
+        p.add_argument("--all", action="store_true", help="every recording, rewrite, verdict and session record")
+        g = p.add_mutually_exclusive_group()
+        g.add_argument("--dry-run", "-n", action="store_true", help="only say what would go")
+        g.add_argument("--yes", "-y", action="store_true", help="don't ask")
     elif name == "set":
         p.description = "write one setting into the global file (comments kept); sayit-session settings lists them"
         p.add_argument("key", help="section.name, e.g. verbosity.reader, voices.teacher, engines.kokoro.port")
@@ -776,7 +796,7 @@ def where_from(s: dict) -> str:
 
 def cmd_storage(a) -> int:
     kept = storage.survey()
-    if a.session:
+    if a.session is not None:
         return session_storage(a.session, kept["sessions"])
     files, data = kept["files"], paths.data_home()
     total, linked = storage.folder_room(data)
@@ -802,14 +822,21 @@ def cmd_storage(a) -> int:
     return 0
 
 
-def session_storage(prefix: str, sessions: list[dict]) -> int:
-    hits = [s for s in sessions if s["id"].startswith(prefix)]
+def kept_session(prefix: str, sessions: list[dict]) -> dict:
+    """The one session with something kept whose id starts so. SourceError says why not."""
+    hits = [s for s in sessions if s["id"].startswith(prefix)] if prefix else []  # "": an unset variable, not any
     if len(hits) != 1:
-        print("sayit-session: " + (f"{prefix!r} matches {len(hits)} sessions; give more of the id" if hits else
-                                    f"nothing is kept for a session {prefix!r} (sayit-session storage lists them)"),
-              file=sys.stderr)
+        raise transcript.SourceError(f"{prefix!r} matches {len(hits)} sessions; give more of the id" if hits else
+                                     f"nothing is kept for a session {prefix!r} (sayit-session storage lists them)")
+    return hits[0]
+
+
+def session_storage(prefix: str, sessions: list[dict]) -> int:
+    try:
+        s = kept_session(prefix, sessions)
+    except transcript.SourceError as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
         return 2
-    (s,) = hits
     print(f"{s['id']}  {where_from(s)}")
     replies = len(transcript.Transcript(s["transcript"]).history()) if s["transcript"] else None
     print("  " + (f"{replies} repl{'y' if replies == 1 else 'ies'} · " if replies is not None else "")
@@ -819,6 +846,71 @@ def session_storage(prefix: str, sessions: list[dict]) -> int:
     if s["shared"]["count"]:
         print(f"  shared with other sessions: {counted(s['shared'])}")
     return 0
+
+
+def clean_scope(a, kept: dict) -> tuple[str, dict]:
+    """What the command line asks to remove: storage.plan's scope and its arguments. ValueError or SourceError says
+    why not."""
+    named = {"gone": a.gone, "redundant": a.redundant, "speeds": a.speeds, "older": a.older_than is not None,
+             "orphans": a.orphans, "all": a.all, "session": a.session is not None}
+    asked = [scope for scope, on in named.items() if on]
+    if len(asked) != 1:
+        raise ValueError("clean one thing at a time: a SESSION, --gone, --redundant, --speeds, --older-than AGE, "
+                         "--orphans or --all")
+    if a.audio and not a.session:
+        raise ValueError("--audio goes with a SESSION: its recordings only")
+    if a.session is not None:
+        return "audio" if a.audio else "session", {"session": kept_session(a.session, kept["sessions"])["id"]}
+    if a.gone and not transcript.transcripts():  # the folder moved or not mounted: every session would look gone
+        raise ValueError(f"no transcripts at all under {paths.projects_dir()}: not taking every session for gone")
+    return asked[0], {"age": storage.seconds_of(a.older_than)} if a.older_than is not None else {}
+
+
+def cmd_clean(a) -> int:
+    kept = storage.survey()
+    try:
+        scope, args = clean_scope(a, kept)
+    except (ValueError, transcript.SourceError) as e:
+        print(f"sayit-session: {e}", file=sys.stderr)
+        return 2
+    plan = storage.plan(kept, scope, **args)
+    if not (plan["keys"] or plan["sessions"] or plan["texts"]):
+        print("nothing to remove")
+        return 0
+    size = storage.tally(kept["files"], plan["keys"])
+    print(f"{'would remove' if a.dry_run else 'to remove'}: {size['count']} recordings, {room(size['bytes'])}"
+          + (f" (of {len(kept['files'])}, {room(sum(f['bytes'] for f in kept['files'].values()))})"))
+    for s in kept["sessions"]:
+        if s["id"] in plan["sessions"]:
+            shared = len(s["keys"] - plan["keys"])
+            print(f"  {s['id'][:8]}  {where_from(s)}"
+                  + (f"  · {s['prepared']} prepared turns' rewrites and verdicts" if plan["records"] else "")
+                  + (f"  · {shared} recordings shared with other sessions stay" if shared else ""))
+    if scope == "all":
+        print("  and every rewrite and verdict: the models are asked again for a reply you go back to")
+    if a.dry_run:
+        return 0
+    if not a.yes:
+        try:
+            answer = input("Remove them? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("nothing removed")
+            return 1
+    try:
+        done = storage.clean(plan, lambda: storage.plan(storage.survey(), scope, **args))
+    except storage.Busy as e:
+        on = "" if str(e) == storage.RUNNING else f" on {str(e)[:8]}"
+        print(f"sayit-session: a sayit-session is running{on}: quit it first (nothing removed)", file=sys.stderr)
+        return 1
+    print(f"removed {done['count']} recordings: {room(done['bytes'])} freed")
+    for why in done["failed"][:5]:
+        print(f"sayit-session: not removed: {why}", file=sys.stderr)
+    if len(done["failed"]) > 5:
+        print(f"sayit-session: and {len(done['failed']) - 5} more", file=sys.stderr)
+    return 1 if done["failed"] else 0
 
 
 def cmd_set(a) -> int:
@@ -834,7 +926,7 @@ def cmd_set(a) -> int:
 
 COMMANDS = {"sessions": cmd_sessions, "init": cmd_init, "engines": cmd_engines, "setup": cmd_setup,
             "voices": cmd_voices, "settings": cmd_settings, "storage": cmd_storage,
-            "set": cmd_set}
+            "clean": cmd_clean, "set": cmd_set}
 
 
 def main(argv: list[str] | None = None) -> int:
