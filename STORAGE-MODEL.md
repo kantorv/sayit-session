@@ -1,9 +1,8 @@
 # sayit-session: the storage model
 
 What sayit-session keeps on disk, under which keys, how one line ends up as several recordings (parts, speeds), how
-much it takes, and how to see and clean it: per session or globally. Built (KANBAN SES-15, 2026-12-23): sections 1
-to 7, and section 8's `sayit-session storage` and `clean`. Not built yet: the `[storage]` limits (the end of section
-8, section 9's step 4).
+much it takes, and how to see and clean it: per session or globally. All of it is
+built (KANBAN SES-15, 2026-12-23), but for section 9's last idea.
 
 **Contents.** 1 Where things live · 2 What's kept, by kind · 3 Recordings: one key per voice, speed and text · 4
 Parts and speeds: several records for one line · 5 The session record · 6 What it costs · 7 What a cleanup needs ·
@@ -156,7 +155,7 @@ take no room twice, but a cleanup must never delete through them, section 8), an
 qwen`, SES-33: its model 2.4 GB, its environment with torch 6.2 GB). `uv` hard-links the environments from its cache
 when it can: removing Qwen's then frees its model only, until uv's cache is cleaned too (`uv cache prune`).
 
-**Nothing is ever deleted today.** The recordings grow with every hour you listen, every speed you try, every voice
+**Nothing is deleted by itself** (section 8). The recordings grow with every hour you listen, every speed you try, every voice
 you change.
 
 ## 7. What a cleanup needs
@@ -261,17 +260,10 @@ Rules for all of them:
 - `--gone` refuses when there's no transcript at all: the folder was moved, or isn't mounted.
 - **Compaction**: `clean SESSION --audio` leaves the record with only its last line per turn.
 
-### Without asking: limits in the settings
+### Without asking: nothing
 
-```toml
-[storage]
-max_audio = "2 GB"       # past this, the recordings heard longest ago go first (at start, and once an hour)
-drop_redundant = true    # a part is deleted as soon as its whole is joined and has played
-keep_speeds = false      # other-speed recordings are deleted when the session is left (c, q)
-```
-
-`drop_redundant` alone halves the room long new replies take; `keep_speeds = false` stops the second copy that
-listening at 1.3× makes.
+The user decided (2026-12-23): no automatic deletion at all. The limits once designed here (a `[storage]` section:
+`max_audio`, `drop_redundant`, `keep_speeds`) aren't built: recordings go only when `clean` is run.
 
 ## 9. Building it
 
@@ -282,6 +274,6 @@ In order, each with its tests (a tmp data folder, the fake engine; nothing touch
 2. **`sayit-session storage`** (built; global, and per session): read-only, from the folders, the indexes and the session
    records; `(transcript gone)` from `transcript.transcripts`.
 3. **`sayit-session clean`** (built): `--dry-run`, each scope, the locks, compaction.
-4. **`[storage]` limits**: `drop_redundant` and `keep_speeds` in the player and the voicer, `max_audio` at start.
+4. **`[storage]` limits**: dropped, the user wants no automatic deletion (2026-12-23).
 5. Later, perhaps: recordings compressed (Opus or FLAC, a tenth to a half of the room) where `ffmpeg` is installed;
    the player would then need a command that plays them (`pw-play` and `paplay` play FLAC; `aplay` doesn't).

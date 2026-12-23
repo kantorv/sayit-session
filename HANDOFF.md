@@ -7,8 +7,8 @@ To resume: "Read HANDOFF.md and continue."
 
 ## Where we stopped
 
-**SES-15 (storage) has one step left**, the `[storage]` limits in the settings (STORAGE-MODEL.md §8 and §9, step 4).
-Two pull requests into `development` wait for the user, in this order (worktree `../sayit-session-wt`):
+**SES-15 (storage) is built and in review**; the user wants no automatic deletion at all (2026-12-23), so the `[storage]`
+limits were dropped. Two pull requests into `development` wait for the user, in this order (worktree `../sayit-session-wt`):
 `feature/SES-15-storage` (#11: the per-session audio index, last-heard times, `sayit-session storage`), then
 `feature/SES-15-clean` (`sayit-session clean`; it holds #11's commits until that's merged). The user's data: 3.0 GB of
 recordings, all in no session's list (made before the index): `clean --orphans` or `--older-than` frees them, the
@@ -82,8 +82,7 @@ their teacher voice is now `kokoro:af_bella@1`. Both engines are set up on this 
 1. Answer the open decisions above.
 2. SES-8 (P2): say your message (and the Teacher) as soon as it's sent, not after the reply.
 3. SES-9 (P2): follow a folder's new sessions (after `/clear` or a new `claude`).
-4. SES-15 (P2), in progress: the `[storage]` limits (see "Where we stopped"); recordings grow ~170 MB
-   per hour of speech.
+4. SES-15 (P2), in review: nothing left to build; done once #11 and #12 are merged.
 5. Later (P3): SES-12 (Kokoro on the GPU), SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-26, SES-27.
 
 ## Environment and gotchas

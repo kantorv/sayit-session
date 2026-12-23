@@ -107,7 +107,7 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `kokoro/kokoro_service.py` | the Kokoro service | run by its own Python; imports nothing of ours |
 | `qwen/qwen_service.py` | the Qwen service: Qwen3-TTS 0.6B CustomVoice, `stretch` (WSOLA) for the speed | run by its own Python (qwen-tts, torch); imports nothing of ours |
 | `setup.py` | per engine (`SETUPS`, `STATUS`): model files (linked or downloaded, checksums), the environment (uv), a test sentence; `Report` (lines, a bar, a spinner), `watch` (a command run while its folder's size is shown); for init: `ENGINES` (what each takes), `gpu`, `free_disk`, `recommend`, `machine` (the checks) | |
-| `storage.py` | `AudioIndex` (which recordings are a session's), `survey` (the room by kind and by session), `folder_room` (hard links told apart), `plan` and `clean` (what a clean removes, then removing it), `hold` and `only_us` (the locks between playing and cleaning) | `sayit-session storage`, `clean`; the design, and what's not built yet: STORAGE-MODEL.md |
+| `storage.py` | `AudioIndex` (which recordings are a session's), `survey` (the room by kind and by session), `folder_room` (hard links told apart), `plan` and `clean` (what a clean removes, then removing it), `hold` and `only_us` (the locks between playing and cleaning) | `sayit-session storage`, `clean`; the design: STORAGE-MODEL.md |
 | `settings.py` | defaults, the global file, presets, flags; types checked (a voice parsed as `engine:voice@speed`); names of two or three parts (`engines.kokoro.port`: `get`, `put`, `flat`); `set_value` (`sayit-session set`), comments kept | |
 | `paths.py` | every folder, each movable by a variable | |
 | `prompts/` | `reader.md` (the rewrite, verbosity 0–3, from Sayit), `teacher.md` (the rubric; `<verbosity>` 0–3: how long it talks) | package data |
@@ -130,7 +130,7 @@ end, the prefetcher starts past the history, so nothing is asked until you go ba
 | `sessions/<session id>.lock`, `running.lock` | held (flock) by a running sayit-session, `Reader.attach` to `detach`: a clean keeps off |
 | `logs/<engine>.log` | an engine's service's output (`kokoro.log`) |
 
-Nothing is deleted by itself: `sayit-session storage` shows the room it takes, `sayit-session clean` removes it. A
+Nothing is deleted by itself (the user, 2026-12-23): `sayit-session storage` shows the room it takes, `sayit-session clean` removes it. A
 recording's modified time is when it was last made or heard (`Playback.play` touches it). The turns themselves aren't stored: the transcript is the
 record, read again at each attach; `sessions/` keeps only what preparing them found.
 
