@@ -59,6 +59,11 @@ def list_sessions(limit: int = 15, cwd: str | Path | None = None) -> list[dict]:
     return [session_info(p) for _, p in found[:limit]]
 
 
+def transcripts() -> dict[str, Path]:
+    """Every session's transcript, by its id."""
+    return {p.stem: p for p in paths.projects_dir().glob("*/*.jsonl")}
+
+
 def find_transcript(session: str) -> Path:
     """A full session id or a unique prefix of one, in any project."""
     hits = list(paths.projects_dir().glob(f"*/{session}*.jsonl")) if session else []

@@ -20,7 +20,8 @@ Segment audio: {"status": none · queued · voicing · ready · failed · silent
 What a turn's preparing found is kept per session (`SessionStore`, <data>/sessions/<id>.jsonl): the rewrite (with
 the model and verbosity it was made with) and the Teacher's verdict (with its model and verbosity). Attaching again restores them,
 in order (so the Teacher's memory of your mistakes is rebuilt too), without asking a model; a line whose recording
-is in the cache shows as voiced.
+is in the cache shows as voiced. Which recordings are the session's is kept beside it (storage.AudioIndex): each one
+made, or found in the cache, for one of its lines.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from . import ear, paths, teacher, transcript, tts
+from . import ear, paths, storage, teacher, transcript, tts
 
 PARTS_FROM = 160   # characters: a longer line is voiced in parts, so its first sentence can play sooner
 PART_SIZE = 300    # characters per part after the first
@@ -106,6 +107,7 @@ class Reader:
         self.session: dict | None = None
         self.source: transcript.Transcript | None = None
         self.store: SessionStore | None = None
+        self.indexes: dict[str, storage.AudioIndex] = {}  # by session: a line of one we've left may still be voicing
         self.seen: list[str] = []      # the mistake types made in this session (the Teacher's repeats)
         self.since_upgrade = 99        # messages since the Teacher last offered an upgrade
         self.key_locks: dict[str, threading.Lock] = {}
@@ -203,6 +205,7 @@ class Reader:
             if p.exists() and p.stat().st_size > 0:
                 seg["audio"] = {"status": "ready", "key": key, "speed": self.spec(seg["speaker"]).speed,
                                 "duration_s": tts.wav_length(p.read_bytes())}
+                self.list_recording(turn, seg, key, self.spec(seg["speaker"]), "whole")
 
     def is_prepared(self, turn: dict, segs: dict) -> bool:
         rewritten = segs["reader"].get("rewritten") or self.values["read"]["model"] == "none"
@@ -305,7 +308,7 @@ class Reader:
         if seg["audio"].get("status") == "silent" or not seg["text"].strip():
             seg["audio"] = {"status": "silent"}
             return seg["audio"]
-        spec = self.spec(seg["speaker"])
+        own = spec = self.spec(seg["speaker"])
         if speed is not None:
             spec = tts.Spec(spec.engine, spec.voice, round(speed, 2))
         if speed is None and seg["audio"].get("status") != "ready":
@@ -316,10 +319,27 @@ class Reader:
             if speed is None:
                 seg["audio"] = {"status": "failed", "error": str(e)}
             raise
+        if turn is not None:
+            self.list_recording(turn, seg, info["key"], spec, "whole" if spec == own else "tempo")
         if speed is None:
             with self.lock:
                 seg["audio"] = {**seg["audio"], **info}
         return info
+
+    def list_recording(self, turn: dict, seg: dict, key: str, spec: tts.Spec, kind: str, of: str = ""):
+        """This recording is the session's (storage.AudioIndex), made for it or found in the cache."""
+        session = turn.get("session")
+        if not session:
+            return
+        try:
+            with self.lock:
+                if session not in self.indexes:
+                    self.indexes[session] = storage.AudioIndex(session)
+                index = self.indexes[session]
+            index.add(self.audio_path(key), turn["id"], seg["speaker"], f"{spec.engine}:{spec.voice}", spec.speed, kind,
+                      of)
+        except OSError:
+            pass  # the recording is there and plays: unlisted, it's an orphan to a cleanup
 
     def recording(self, text: str, spec: tts.Spec) -> dict:
         key = audio_key(text, spec)
@@ -341,7 +361,7 @@ class Reader:
                 seg["audio"] = {"status": "silent"}
             elif seg["audio"].get("status") != "silent":
                 seg["audio"] = {"status": "queued"}
-                self.q.put(seg)
+                self.q.put((turn, seg))
 
     def turn_of(self, seg: dict) -> dict | None:
         with self.lock:
@@ -349,21 +369,22 @@ class Reader:
 
     def _voicer(self):
         while True:
-            seg = self.q.get()
+            turn, seg = self.q.get()
             try:
                 seg["audio"]["status"] = "voicing"
                 spec = self.spec(seg["speaker"])
                 parts = parts_of(seg["text"])
+                key = audio_key(seg["text"], spec)
                 if len(parts) == 1:
                     info = self.recording(seg["text"], spec)
                 else:
                     done = []
                     for text in parts:
                         got = self.recording(text, spec)
+                        self.list_recording(turn, seg, got["key"], spec, "part", of=key)
                         done.append({"key": got["key"], "duration_s": got["duration_s"], "text": text})
                         with self.lock:
                             seg["audio"]["parts"], seg["audio"]["count"] = list(done), len(parts)
-                    key = audio_key(seg["text"], spec)
                     p = self.audio_path(key)
                     if not p.exists():
                         wav = tts.join_wavs([self.audio_path(d["key"]).read_bytes() for d in done], PART_PAUSE)
@@ -371,6 +392,7 @@ class Reader:
                         p.with_suffix(".part").replace(p)
                     info = {"key": key, "status": "ready", "speed": spec.speed,
                             "duration_s": tts.wav_length(p.read_bytes()), "parts": done, "count": len(parts)}
+                self.list_recording(turn, seg, key, spec, "whole")
                 with self.lock:
                     seg["audio"] = {**seg["audio"], **info}
             except Exception as e:  # a broken engine mustn't stop the voicer

@@ -1,9 +1,9 @@
 # sayit-session: the storage model
 
 What sayit-session keeps on disk, under which keys, how one line ends up as several recordings (parts, speeds), how
-much it takes, and how to see and clean it: per session or globally. Sections 1 to 6 describe how it works now
-(0.1.0, `development` on 2026-12-11); sections 7 to 9 are the design of what's missing (the `storage` and `clean`
-commands, the per-session index they need), not built yet (KANBAN SES-15).
+much it takes, and how to see and clean it: per session or globally. Built (KANBAN SES-15, 2026-12-23): sections 1
+to 6, section 7's index and last-heard times, and `sayit-session storage` (section 8). Not built yet: `clean` and the
+`[storage]` limits (section 8, section 9's steps 3 and 4).
 
 **Contents.** 1 Where things live · 2 What's kept, by kind · 3 Recordings: one key per voice, speed and text · 4
 Parts and speeds: several records for one line · 5 The session record · 6 What it costs · 7 What a cleanup needs ·
@@ -30,6 +30,7 @@ Parts and speeds: several records for one line · 5 The session record · 6 What
 │   ├── rewrites/<key>.txt  replies rewritten for the ear                   the model    116 kB
 │   └── teacher/<key>.json  the Teacher's verdicts                          the model    200 kB
 ├── sessions/<id>.jsonl     what preparing found, per session               preparing    a few kB each
+├── sessions/<id>.audio.jsonl   which recordings are the session's (§7)     voicing      200 bytes a recording
 └── logs/<engine>.log       each engine's service's output (kokoro.log)     the engine   grows slowly
 ```
 
@@ -45,6 +46,7 @@ Sizes measured on the development machine on 2026-12-11, after a day of use on o
 | rewrites | `ear.rewrite` | `ear.key("rewrite", model, verbosity, instructions, input)` | derived | a model call (2 to 4 s, and its cost) |
 | verdicts | `teacher.check` | `ear.key("teacher", model, instructions, input)`; the input holds the session's mistake types so far and the Teacher's verbosity | derived | a model call |
 | session records | `core.Reader.remember` | the session id; a line per turn id | derived, but the only place a verdict is found again after a restart (its cache key depends on the session's history) | the Teacher asked again for every reply |
+| audio indexes | `core.Reader.list_recording` | the session id; a line per recording and line of the session | derived, partly: attaching lists again the recordings at the voices' own speeds, not parts or other speeds | those recordings become orphans |
 | logs | Kokoro | — | — | nothing |
 
 **The transcript is the record.** Turns themselves are never stored: each attach reads Claude Code's transcript
@@ -71,7 +73,8 @@ audio_key(text, spec) = sha256(f"{spec.engine}\0{spec.voice}\0{spec.speed:g}\0{t
 - **The format** is Kokoro's (and Qwen's): WAV, mono, 16-bit, 24 kHz, about 48 kB per second of speech, uncompressed.
 - Written through `<key>.part`, then renamed: a crash never leaves a half file under a real key. One lock per key
   (`Reader.key_locks`): the voicer, the player's worker and the prefetcher never voice the same key at once.
-- Nothing else is stored with a recording: no text, no session, no date but the file's own times.
+- Nothing else is stored with a recording: no text, no session, no date but the file's own times (the modified time:
+  last made or heard). Whose it is, the session's index says (section 7).
 
 ## 4. Parts and speeds: several records for one line
 
@@ -131,8 +134,9 @@ of what was voiced at 1.0× (the voicer and the history voice at 1.0× first, th
   ones in effect, the verdict if its model and verbosity are (SES-34: kept rewrites from before the 0 to 3 scale were
   cleared from the data folder once, and the verdicts from then given their verbosity, 2); the Teacher's memory of the session's mistake types is rebuilt as
   the verdicts are applied. A line whose recording exists (section 3, at the voice's own speed) is marked voiced.
-- It holds **no audio keys**: what was voiced is found by computing the keys again from the texts and the current
-  voices. Recordings at other speeds, parts, and recordings made with other voices can't be found from it.
+- It holds **no audio keys**: at attach, what was voiced is found by computing the keys again from the texts and the
+  current voices. Recordings at other speeds, parts, and recordings made with other voices can't be found from it:
+  they're in the audio index (section 7).
 
 ## 6. What it costs
 
@@ -145,33 +149,38 @@ minutes of speech. At 48 kB a second:
 | the same, also heard at another speed | 340 MB |
 | long replies (parts kept with the whole) | up to twice that |
 
-Text is negligible: rewrites, verdicts and session records together are under a megabyte. The models and the
+Text is negligible: rewrites, verdicts and session records together are under a megabyte. On 2026-12-23: 2,909 recordings, 3.0 GB, 17 hours of speech. The models and the
 runtime are a fixed 500 MB for Kokoro (the model files are hard links when setup found them on the machine: they
 take no room twice, but a cleanup must never delete through them, section 8), and 8.6 GB more with Qwen (`setup
-qwen`, SES-33: its model 2.4 GB, its environment with torch 6.2 GB).
+qwen`, SES-33: its model 2.4 GB, its environment with torch 6.2 GB). `uv` hard-links the environments from its cache
+when it can: removing Qwen's then frees its model only, until uv's cache is cleaned too (`uv cache prune`).
 
 **Nothing is ever deleted today.** The recordings grow with every hour you listen, every speed you try, every voice
 you change.
 
 ## 7. What a cleanup needs
 
-To clean **one session**, we must know which recordings are its own. Today nothing says so (sections 3 and 5): the
-keys are content hashes, shared across sessions when the text is the same, and the session record holds texts, not
-keys. Computing the keys again from the texts finds only the recordings at the current voices' own speeds.
+To clean **one session**, we must know which recordings are its own. The files and the session record don't say
+(sections 3 and 5): the keys are content hashes, shared across sessions when the text is the same, and the record
+holds texts, not keys. Computing the keys again from the texts finds only the recordings at the current voices' own
+speeds.
 
-**The per-session audio index** (to add): `<data>/sessions/<id>.audio.jsonl`, a line per recording made or used for
-the session:
+**The per-session audio index** (`storage.AudioIndex`): `<data>/sessions/<id>.audio.jsonl`, a line per recording made
+or used for the session:
 
 ```json
-{"key": "1c64…", "turn": "<id>", "speaker": "reader", "voice": "af_heart", "speed": 1.3,
- "kind": "whole | part | tempo", "bytes": 481234, "at": "2026-12-11T01:02:03"}
+{"key": "1c64…", "turn": "<id>", "speaker": "reader", "voice": "kokoro:af_heart", "speed": 1.3,
+ "kind": "whole | part | tempo", "of": "<a part's whole: its key>", "bytes": 481234, "at": "2026-12-11T01:02:03"}
 ```
 
-- Written by `Reader.recording` (and the voicer for parts), when a recording is made **or found in the cache** for
-  this session: so two sessions sharing a file both list it.
+- Written by `Reader.list_recording` (from `voice`, the voicer, and `restore` at attach), when a recording is made
+  **or found in the cache** for this session: so two sessions sharing a file both list it, and attaching lists the
+  recordings made before the index existed that the current texts and voices still name. Once per line of the
+  session, however often it's heard. An index that can't be written never stops a line: its recording is an orphan.
 - `kind` says why it exists: `whole` (a line at its voice's speed), `part` (a piece of a long new line; its whole
-  is listed too once joined), `tempo` (another speed).
-- **Last heard**: when the player plays a recording, it touches the file (`os.utime`): the file's modified time is
+  is listed too once joined), `tempo` (another speed). Listed as more than one, it's the first of these: a short
+  reply can be the same words as a longer one's first part, and then it isn't redundant.
+- **Last heard**: when the player plays a recording (`Playback.play`), it touches the file (`os.utime`): the file's modified time is
   when it was last made or heard, which an age-based cleanup goes by.
 
 With it, a recording is:
@@ -181,38 +190,43 @@ With it, a recording is:
 | owned | listed by this session only | deleted | deleted when its rule says so |
 | shared | listed by this session and others | kept (only this session's index line goes) | by its rule |
 | orphan | listed by no session (made before the index existed, or its sessions were cleaned) | — | deleted |
-| redundant | a `part` whose `whole` exists | deleted | deleted |
+| redundant | a `part` whose `whole` exists (each of them, when several lines share the part) | deleted | deleted |
 
-Recordings made before the index exists are orphans to it: a global clean is what removes them (section 8).
+Recordings made before the index existed (2026-12-23) are orphans until their session is attached again; most stay
+orphans (of the 3.0 GB then, attaching every session would list 176 MB): a global clean is what removes them (section
+8).
 
 ## 8. The commands
 
 ### Seeing the state: `sayit-session storage`
 
-What it would print (the totals are this machine's on 2026-12-11; the split by kind and by session is made up, since
-nothing records it yet):
+Built (`cli.cmd_storage`, from `storage.survey`): read-only. What it prints (sessions and split made up):
 
 ```
 $ sayit-session storage
-data      ~/.local/share/sayit-session
-models    354 MB  (linked from ~/projects/talking-head.dev/talking-head-tts/models/kokoro: not counted twice)
-runtime   153 MB  (cpu)
-audio     429 MB  390 recordings · 155 min of speech
-          by kind: whole 230 MB · parts 120 MB (redundant: 96 MB) · other speeds 79 MB
-          orphans 429 MB (made before the index)
-text      0.3 MB  rewrites 27 · verdicts 49 · session records 1
+data      ~/.local/share/sayit-session  12.6 GB, 103.3 GB free on the disk
+models    kokoro 354 MB (354 MB linked elsewhere) · qwen 2.5 GB
+runtime   kokoro 159 MB (155 MB linked elsewhere) · qwen 6.6 GB (6.5 GB linked elsewhere)
+          linked elsewhere: files shared with another folder (uv's cache, another copy of a model); removing ours …
+audio     3.0 GB  2909 recordings · 17 h 7 min of speech
+          whole 600 MB (700) · parts 400 MB (900), 380 MB redundant · other speeds 200 MB (150)
+          in no session's list: 1.8 GB (1159)
+text      2.6 MB  the rewrites, the Teacher's verdicts, the session records
 
-sessions (by room taken)
-  491c10ed  Jira SDLC lead handover …   ~/src/skills-dev/jira-sdlc   20 replies   312 MB  last heard 2 h ago
-  cc000000  Real check                  /tmp/x                         3 replies     2 MB  last heard 1 d ago  (transcript gone)
+sessions, the most room first
+  491c10ed   312 MB   340 rec.   17 prepared      2 h ago  Jira SDLC lead handover …  ~/src/skills-dev/jira-sdlc
+  cc000000   2.0 MB     6 rec.    3 prepared      1 d ago  (transcript gone)
 
-$ sayit-session storage 491c10ed
-  20 replies · 17 prepared · 61 recordings, 312 MB
-  at 1.0×  41 recordings 198 MB · at 1.3×  14 recordings 79 MB · parts 6 recordings 35 MB (all redundant)
-  shared with other sessions: 2 recordings, 0.4 MB
+$ sayit-session storage 491c
+491c10ed-…  Jira SDLC lead handover …  ~/src/skills-dev/jira-sdlc
+  20 replies · 17 prepared · 340 recordings, 312 MB · last made or heard 2 h ago
+  whole 198 MB (120) · parts 35 MB (170), 35 MB redundant · other speeds 79 MB (50)
+  shared with other sessions: 0.4 MB (2)
 ```
 
-`(transcript gone)`: Claude Code removed the session's transcript; what's kept for it can't be used any more.
+`(transcript gone)`: Claude Code removed the session's transcript; what's kept for it can't be used any more. A
+session's room counts what it shares with others too, so the sessions can add up to more than the audio. "Linked
+elsewhere": hard links; deleting ours frees none of it.
 
 ### Cleaning: `sayit-session clean`
 
@@ -255,10 +269,10 @@ listening at 1.3× makes.
 
 In order, each with its tests (a tmp data folder, the fake engine; nothing touches the user's data):
 
-1. **The index and last-heard times**: `Reader.recording` and the voicer write `sessions/<id>.audio.jsonl`; the deck
+1. **The index and last-heard times** (built): `Reader.voice`, `restore` and the voicer write `sessions/<id>.audio.jsonl`; the deck
    touches a recording when it plays it. No behaviour changes.
-2. **`sayit-session storage`** (global, and per session): read-only, from the folders, the indexes and the session
-   records; `(transcript gone)` from `transcript.find_transcript`.
+2. **`sayit-session storage`** (built; global, and per session): read-only, from the folders, the indexes and the session
+   records; `(transcript gone)` from `transcript.transcripts`.
 3. **`sayit-session clean`** with `--dry-run` first, then each scope; the lock file; compaction.
 4. **`[storage]` limits**: `drop_redundant` and `keep_speeds` in the player and the voicer, `max_audio` at start.
 5. Later, perhaps: recordings compressed (Opus or FLAC, a tenth to a half of the room) where `ffmpeg` is installed;

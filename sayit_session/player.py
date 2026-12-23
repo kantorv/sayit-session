@@ -161,6 +161,10 @@ class Playback:
         self.halt()
         if self.path is None:
             return
+        try:
+            os.utime(self.path)  # last heard now: what a cleanup by age goes by (STORAGE-MODEL.md §7)
+        except OSError:
+            pass  # only the time is lost
         at = max(0.0, min(at, self.duration))
         path = self.path
         if at > 0.05:
