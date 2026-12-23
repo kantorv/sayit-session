@@ -1,18 +1,24 @@
 # Where the work stands, and what comes next
 
-Handoff written 2026-12-19, about 19:30 (just after the first release, v0.1.0, and the README's install section).
+Handoff written 2026-12-23 (SES-15's first half); the rest is from 2026-12-19, after the first release, v0.1.0.
 Read `CLAUDE.md` (how we work), `DESIGN.md` (what and why), `ARCHITECTURE.md` (how it's built), `STORAGE-MODEL.md`
 (what's kept on disk), `RELEASING.md` (releases), then this file. Backlog: `KANBAN.jsonl` (cards `SES-n`).
 To resume: "Read HANDOFF.md and continue."
 
 ## Where we stopped
 
-Nothing is half-done. sayit-session **0.1.0 is released** (2026-12-19): on PyPI as `sayit-session`
+**SES-15 (storage) is half-built**, on `feature/SES-15-storage` (worktree `../sayit-session-wt`), with a pull request
+into `development`: the per-session audio index, last-heard times and `sayit-session storage` (STORAGE-MODEL.md §9,
+steps 1 and 2). Next on the card: `clean` (step 3), then the `[storage]` limits (step 4), on a new branch once this one
+is merged (or built on this one). The user's data: 3.0 GB of recordings, nearly all made before the index, so most
+stay orphans; `clean --orphans` is what will free them.
+
+sayit-session **0.1.0 is released** (2026-12-19): on PyPI as `sayit-session`
 (`uv tool install sayit-session && sayit-session init`) and as the GitHub Release `v0.1.0`; `main` holds it.
-`development` is pushed (its tip is always CI's latest dev stamp, `0.1.0-dev.N`), no open pull request, no worktree. The last change was the
+`development` is pushed (its tip is always CI's latest dev stamp, `0.1.0-dev.N`). The last change was the
 README's Install section (`26a532b`), which PyPI's page will show from the next release.
 
-There is no next task chosen by the user yet. The backlog's open cards are in "To do" below.
+The user chose SES-15 on 2026-12-23. The backlog's other open cards are in "To do" below.
 
 ## How we work (agreed with the user)
 
@@ -39,8 +45,8 @@ There is no next task chosen by the user yet. The backlog's open cards are in "T
 
 ## Git state
 
-- Pushed: `development` (tip: CI's latest `chore(dev): 0.1.0-dev.N`), `main` at `5b65918` (`v0.1.0`). Nothing local only, nothing
-  uncommitted, no stash, one worktree (this checkout).
+- Pushed: `development` (tip: CI's latest `chore(dev): 0.1.0-dev.N`), `main` at `5b65918` (`v0.1.0`). Nothing
+  uncommitted, no stash, two worktrees (this checkout, and SES-15's).
 - On GitHub, merged and not deleted: 10 branches (`feature/SES-31-…` to `feature/SES-38-…`,
   `feature/SES-31-33-into-development`). Locally, 16 old `feature/*` and `fix/*` branches, all merged.
 
@@ -75,8 +81,8 @@ their teacher voice is now `kokoro:af_bella@1`. Both engines are set up on this 
 1. Answer the open decisions above.
 2. SES-8 (P2): say your message (and the Teacher) as soon as it's sent, not after the reply.
 3. SES-9 (P2): follow a folder's new sessions (after `/clear` or a new `claude`).
-4. SES-15 (P2): storage: `sayit-session storage`, then `clean` (designed in STORAGE-MODEL.md); recordings grow
-   ~170 MB per hour of speech.
+4. SES-15 (P2), in progress: `clean`, then the `[storage]` limits (see "Where we stopped"); recordings grow ~170 MB
+   per hour of speech.
 5. Later (P3): SES-12 (Kokoro on the GPU), SES-13 (exact word timing), SES-16 (the Teacher's summary), SES-26, SES-27.
 
 ## Environment and gotchas
@@ -85,11 +91,12 @@ their teacher voice is now `kokoro:af_bella@1`. Both engines are set up on this 
   loads in 3.6 s). Data: `~/.local/share/sayit-session` (Qwen's model 2.4 GB, its torch environment 6.2 GB).
 - Backups from 2026-12-19 in `~/.local/share/sayit-session/backups/`: the sessions folder before SES-34's cleanup,
   the settings file before SES-31.
-- Tests: `.venv/bin/pytest` (126 passed, 4 skipped, exit 0 on 2026-12-19). The 4 skipped are Qwen's WSOLA tests: they
+- Tests: `.venv/bin/pytest` (142 passed, 4 skipped, exit 0 on 2026-12-23). The 4 skipped are Qwen's WSOLA tests: they
   need numpy and pass in Qwen's environment (`~/.local/share/sayit-session/runtime/qwen/bin/python -m pytest
   tests/test_qwen.py -k stretch`, with pytest installed there for the run). Tests use free ports, never 31632/31633.
-- Flaky, now and then: `tests/test_screen.py::test_frame_lights_the_line_playing` (a timing race; older than these
-  cards).
+- Flaky when the machine is busy: `tests/test_screen.py` (3 to 6 of its 20 failed at a load of 14 to 22, on
+  `development` as on SES-15's branch, 2026-12-23; all pass when it's quiet). The fake audio player is `true`, which
+  ends at once, and these tests look at a line while it's still playing.
 - Checking a full-screen picker for real: run it in a pseudo-terminal (Python's `pty.fork`), send keys on a timer,
   strip ANSI from the output; the helper written for this lived in `/tmp/sayit-voice-preview/drive.py` and will be
   gone after a reboot (a few lines to write again).
