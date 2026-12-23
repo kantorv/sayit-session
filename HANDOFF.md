@@ -46,12 +46,12 @@ No next task is chosen yet. The backlog's open cards are in "To do" below.
 
 - Pushed: `development` (tip: CI's latest `chore(dev): 0.1.0-dev.N`), `main` at `5b65918` (`v0.1.0`). Nothing
   uncommitted, no stash, one worktree (this checkout).
-- On GitHub, merged and not deleted: 12 branches (`feature/SES-31-…` to `feature/SES-38-…`,
+- On GitHub, merged and not deleted: 11 branches (`feature/SES-31-…` to `feature/SES-38-…`,
   `feature/SES-31-33-into-development`, `feature/SES-15-storage`, `feature/SES-15-clean`). Locally, 16 old `feature/*` and `fix/*` branches, all merged.
 
 ## Open decisions (waiting on the user)
 
-1. Delete the 12 merged feature branches on GitHub (offered three times, not answered), and the 16 merged local ones?
+1. Delete the 11 merged feature branches on GitHub (offered three times, not answered), and the 16 merged local ones?
    Recommended, not yet agreed: yes, all merged (`git branch -d` refuses anything that isn't).
 2. Switch Kokoro to the GPU build (SES-12)? `sayit-session setup kokoro` would do it now that `nvidia-smi` works: a
    fresh setup on this machine voiced 2 s of speech in 0.1 s on cuda. Their Kokoro is still the CPU build.
