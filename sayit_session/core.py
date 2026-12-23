@@ -136,6 +136,7 @@ class Reader:
         kept = store.load()
         with self.lock:
             self.session, self.source, self.store = info, src, store
+            self.indexes[src.session] = storage.AudioIndex(src.session)
             self.seen, self.since_upgrade = [], 99
             self.turns = [self.make_turn(r) for r in src.history()]
             for turn in self.turns:  # in order: the Teacher's memory of your mistakes is rebuilt as it was
@@ -328,14 +329,10 @@ class Reader:
 
     def list_recording(self, turn: dict, seg: dict, key: str, spec: tts.Spec, kind: str, of: str = ""):
         """This recording is the session's (storage.AudioIndex), made for it or found in the cache."""
-        session = turn.get("session")
-        if not session:
+        index = self.indexes.get(turn.get("session") or "")
+        if index is None:
             return
         try:
-            with self.lock:
-                if session not in self.indexes:
-                    self.indexes[session] = storage.AudioIndex(session)
-                index = self.indexes[session]
             index.add(self.audio_path(key), turn["id"], seg["speaker"], f"{spec.engine}:{spec.voice}", spec.speed, kind,
                       of)
         except OSError:

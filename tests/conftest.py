@@ -7,12 +7,18 @@ import math
 import os
 import struct
 import sys
+import tempfile
 import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+
+# Outside a test too (a thread that outlives its test, when the fixture below has put the variables back): never the
+# user's real folders.
+for _name in ("CONFIG", "DATA", "CLAUDE_PROJECTS"):
+    os.environ[f"SAYIT_SESSION_{_name}"] = os.path.join(tempfile.gettempdir(), "sayit-session-tests-late", _name.lower())
 
 _n = 0
 

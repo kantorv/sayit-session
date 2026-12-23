@@ -222,3 +222,13 @@ def test_storage_with_nothing_kept(capsys):
 @pytest.mark.parametrize("seconds, said", [(29, "0 min"), (155 * 60, "2 h 35 min"), (59.8 * 60, "1 h 0 min")])
 def test_spoken_time(seconds, said):
     assert cli.spoken_time(seconds) == said
+
+
+def test_a_late_line_is_listed_where_its_session_was_attached(session, engine, monkeypatch, tmp_path):
+    """A voicer outliving its test wrote into the user's real data folder (2026-12-23): the folder is the attach's."""
+    session.turn("go", "Gone.")
+    r, (turn,) = attach(session, engine)
+    folder = paths.sessions_dir()
+    monkeypatch.setenv("SAYIT_SESSION_DATA", str(tmp_path / "elsewhere"))
+    r.voice(turn["segments"][0])
+    assert (folder / f"{session.path.stem}{storage.INDEX}").exists() and not (tmp_path / "elsewhere").exists()
