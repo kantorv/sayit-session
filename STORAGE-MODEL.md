@@ -2,8 +2,8 @@
 
 What sayit-session keeps on disk, under which keys, how one line ends up as several recordings (parts, speeds), how
 much it takes, and how to see and clean it: per session or globally. Built (KANBAN SES-15, 2026-12-23): sections 1
-to 6, section 7's index and last-heard times, and `sayit-session storage` (section 8). Not built yet: `clean` and the
-`[storage]` limits (section 8, section 9's steps 3 and 4).
+to 7, and section 8's `sayit-session storage` and `clean`. Not built yet: the `[storage]` limits (the end of section
+8, section 9's step 4).
 
 **Contents.** 1 Where things live · 2 What's kept, by kind · 3 Recordings: one key per voice, speed and text · 4
 Parts and speeds: several records for one line · 5 The session record · 6 What it costs · 7 What a cleanup needs ·
@@ -30,6 +30,7 @@ Parts and speeds: several records for one line · 5 The session record · 6 What
 │   ├── rewrites/<key>.txt  replies rewritten for the ear                   the model    116 kB
 │   └── teacher/<key>.json  the Teacher's verdicts                          the model    200 kB
 ├── sessions/<id>.jsonl     what preparing found, per session               preparing    a few kB each
+├── sessions/<id>.lock      held while a sayit-session is on it (§8)        attaching    empty
 ├── sessions/<id>.audio.jsonl   which recordings are the session's (§7)     voicing      200 bytes a recording
 └── logs/<engine>.log       each engine's service's output (kokoro.log)     the engine   grows slowly
 ```
@@ -230,7 +231,8 @@ elsewhere": hard links; deleting ours frees none of it.
 
 ### Cleaning: `sayit-session clean`
 
-Every form says what it will remove and how much, and asks; `--yes` skips the question, `--dry-run` only says.
+Built (`cli.cmd_clean`, from `storage.plan` and `storage.clean`). One form at a time. Every form says what it will
+remove and how much, and asks; `--yes` skips the question, `--dry-run` only says.
 
 | Command | Removes | Keeps |
 |---|---|---|
@@ -249,9 +251,15 @@ Rules for all of them:
   --remove`). A model file that's a hard link is only ever unlinked by `setup --remove`, and that removes our link,
   not the file it shares with another folder.
 - **Never** a transcript: they're Claude Code's.
-- **Not while playing**: a clean run while a sayit-session is attached to that session refuses it (a lock file per
-  running session: `<data>/sessions/<id>.lock`, with its process id); `--all` refuses while any runs.
-- **Compaction**: a clean rewrites the session records it touches with only their last line per turn.
+- **Not while playing**: a running sayit-session holds two locks, its session's and `running`'s
+  (`<data>/sessions/<id>.lock`, `running.lock`; `storage.hold`). `clean SESSION` and `--gone` need their sessions'
+  locks, every other form `running`'s: a line known as voiced would have lost its file. They're kernel locks (flock),
+  so a crash leaves none behind; the empty files mean nothing by themselves.
+- **Only what was shown**: the plan is made again under the locks, and only what's in both goes: a recording another
+  session took up while the question was open stays.
+- **What can't be removed** is said (exit 1), and stays listed.
+- `--gone` refuses when there's no transcript at all: the folder was moved, or isn't mounted.
+- **Compaction**: `clean SESSION --audio` leaves the record with only its last line per turn.
 
 ### Without asking: limits in the settings
 
@@ -273,7 +281,7 @@ In order, each with its tests (a tmp data folder, the fake engine; nothing touch
    touches a recording when it plays it. No behaviour changes.
 2. **`sayit-session storage`** (built; global, and per session): read-only, from the folders, the indexes and the session
    records; `(transcript gone)` from `transcript.transcripts`.
-3. **`sayit-session clean`** with `--dry-run` first, then each scope; the lock file; compaction.
+3. **`sayit-session clean`** (built): `--dry-run`, each scope, the locks, compaction.
 4. **`[storage]` limits**: `drop_redundant` and `keep_speeds` in the player and the voicer, `max_audio` at start.
 5. Later, perhaps: recordings compressed (Opus or FLAC, a tenth to a half of the room) where `ffmpeg` is installed;
    the player would then need a command that plays them (`pw-play` and `paplay` play FLAC; `aplay` doesn't).
